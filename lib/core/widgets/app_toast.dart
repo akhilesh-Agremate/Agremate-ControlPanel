@@ -81,12 +81,24 @@ class AppToast {
 
   static void error(String message) {
     var text = message.replaceFirst(RegExp(r'^Exception:\s*'), '').trim();
-    final lower = text.toLowerCase();
-    if (lower.contains('status code of 500') ||
-        lower.contains('internal server error')) {
+    if (_isServerError(text)) {
       text = 'Something went wrong. Please try again later.';
     }
     show(text, type: ToastType.error);
+  }
+
+  static bool _isServerError(String text) {
+    final lower = text.toLowerCase();
+    if (lower.contains('internal server error')) return true;
+    if (lower.contains('bad gateway')) return true;
+    if (lower.contains('service unavailable')) return true;
+    if (lower.contains('gateway timeout')) return true;
+    if (RegExp(r'status code of 5\d{2}').hasMatch(lower)) return true;
+    if (RegExp(r'\bhttp 5\d{2}\b').hasMatch(lower)) return true;
+    if (RegExp(r'\(5\d{2}\)').hasMatch(text) && lower.contains('failed')) {
+      return true;
+    }
+    return false;
   }
 
   static void warning(String message) =>
