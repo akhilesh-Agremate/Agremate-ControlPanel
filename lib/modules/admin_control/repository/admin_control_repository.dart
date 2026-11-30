@@ -145,4 +145,149 @@ class AdminControlRepository {
       rethrow;
     }
   }
+
+  Future<List<Map<String, dynamic>>> getArticleAccessUsers() async {
+    AppLogger.i('AdminControlRepository', 'getArticleAccessUsers');
+    try {
+      final response = await DioClient.instance.get(
+        AppEndpoints.articleAccessUsers,
+      );
+      final data = response.data;
+      if (data is Map && data['status'] == false) {
+        throw Exception(data['message'] ?? 'Failed to load article access users');
+      }
+      final result = data is Map ? data['result'] : null;
+      final users = result is Map ? result['users'] : null;
+      if (users is! List) return [];
+      return users
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+    } on DioException catch (e) {
+      final body = e.response?.data;
+      throw Exception(body is Map && body['message'] != null
+          ? body['message'].toString()
+          : 'Failed to load article access users');
+    }
+  }
+
+  String _apiMessage(dynamic body, String fallback) {
+    if (body is Map && body['message'] != null) {
+      return body['message'].toString();
+    }
+    return fallback;
+  }
+
+  dynamic _apiData(dynamic body) {
+    if (body is Map && body['data'] != null) return body['data'];
+    if (body is Map && body['result'] != null) return body['result'];
+    return body;
+  }
+
+  void _throwIfFailed(dynamic body, String fallback) {
+    if (body is Map && (body['success'] == false || body['status'] == false)) {
+      throw Exception(_apiMessage(body, fallback));
+    }
+  }
+
+  Future<Map<String, dynamic>> sendBroadcast({
+    required String title,
+    required String body,
+    String type = 'BROADCAST',
+    int audience = 0,
+    int platform = 0,
+    bool saveInApp = true,
+    String? actionUrl,
+    Map<String, String>? extraData,
+  }) async {
+    AppLogger.i('AdminControlRepository', 'sendBroadcast');
+    final payload = <String, dynamic>{
+      'title': title,
+      'body': body,
+      'type': type.isEmpty ? 'BROADCAST' : type,
+      'audience': audience,
+      'platform': platform,
+      'saveInApp': saveInApp,
+    };
+    if (actionUrl != null && actionUrl.trim().isNotEmpty) {
+      payload['actionUrl'] = actionUrl.trim();
+    }
+    if (extraData != null && extraData.isNotEmpty) {
+      payload['extraData'] = extraData;
+    }
+    try {
+      final response = await DioClient.instance.post(
+        AppEndpoints.broadcast,
+        data: payload,
+      );
+      final data = response.data;
+      final code = response.statusCode ?? 0;
+      if (code != 200 && code != 202) {
+        throw Exception(_apiMessage(data, 'Failed to send broadcast'));
+      }
+      _throwIfFailed(data, 'Failed to send broadcast');
+      final result = _apiData(data);
+      return result is Map ? Map<String, dynamic>.from(result) : {};
+    } on DioException catch (e) {
+      throw Exception(_broadcastError(e, 'Failed to send broadcast'));
+    }
+  }
+
+  Future<Map<String, dynamic>> getBroadcasts({
+    int pageNumber = 1,
+    int pageSize = 10,
+  }) async {
+    AppLogger.i('AdminControlRepository', 'getBroadcasts page=$pageNumber');
+    try {
+      final response = await DioClient.instance.get(
+        AppEndpoints.broadcast,
+        queryParameters: {
+          'pageNumber': pageNumber,
+          'pageSize': pageSize,
+        },
+      );
+      final data = response.data;
+      _throwIfFailed(data, 'Failed to load broadcasts');
+      final result = _apiData(data);
+      final items = result is Map ? result['items'] : null;
+      final list = <Map<String, dynamic>>[];
+      if (items is List) {
+        for (final item in items) {
+          if (item is Map) list.add(Map<String, dynamic>.from(item));
+        }
+      }
+      final total = result is Map ? result['totalCount'] : list.length;
+      final page = result is Map ? result['pageNumber'] : pageNumber;
+      return {
+        'items': list,
+        'totalCount': total is int ? total : int.tryParse('$total') ?? list.length,
+        'pageNumber': page is int ? page : int.tryParse('$page') ?? pageNumber,
+      };
+    } on DioException catch (e) {
+      throw Exception(_broadcastError(e, 'Failed to load broadcasts'));
+    }
+  }
+
+  Future<Map<String, dynamic>> getBroadcast(String id) async {
+    AppLogger.i('AdminControlRepository', 'getBroadcast $id');
+    try {
+      final response = await DioClient.instance.get(
+        AppEndpoints.broadcastById(id),
+      );
+      final data = response.data;
+      _throwIfFailed(data, 'Failed to load broadcast');
+      final result = _apiData(data);
+      if (result is Map) return Map<String, dynamic>.from(result);
+      return {};
+    } on DioException catch (e) {
+      throw Exception(_broadcastError(e, 'Failed to load broadcast'));
+    }
+  }
+
+  String _broadcastError(DioException e, String fallback) {
+    if (e.response?.statusCode == 404) {
+      return 'Broadcast is not available on this server yet.';
+    }
+    return _apiMessage(e.response?.data, fallback);
+  }
 }

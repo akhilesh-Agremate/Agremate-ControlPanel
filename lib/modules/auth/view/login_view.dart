@@ -129,22 +129,22 @@ class _LoginViewState extends State<LoginView> {
       child: Row(
         children: [
           Container(
-            width: 52,
-            height: 52,
-            padding: const EdgeInsets.all(7),
+            width: 66,
+            height: 66,
+            padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
+              color: Colors.white.withValues(alpha: 0.88),
+              borderRadius: BorderRadius.circular(18),
               boxShadow: [
                 BoxShadow(
-                  color: AppColors.royalBlue.withValues(alpha: 0.14),
-                  blurRadius: 14,
-                  offset: const Offset(0, 4),
+                  color: AppColors.royalBlue.withValues(alpha: 0.12),
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
                 ),
               ],
             ),
             child: Image.asset(
-              'assets/images/login_bg_v2.jpg',
+              'assets/images/agremate_icon.jpg',
               fit: BoxFit.contain,
             ),
           ),
@@ -154,12 +154,12 @@ class _LoginViewState extends State<LoginView> {
             children: [
               Text(
                 'Agremate',
-                style: _p(24, w: FontWeight.w700, color: AppColors.navy, height: 1.1),
+                style: _p(12, w: FontWeight.w600, color: AppColors.navy, height: 1.25),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 2),
               Text(
                 'Rent • Manage • Grow',
-                style: _p(12.5, w: FontWeight.w500, color: AppColors.navy),
+                style: _p(12, w: FontWeight.w600, color: AppColors.navy, height: 1.25),
               ),
             ],
           ),
@@ -955,7 +955,15 @@ class _BrandPanelWide extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ClipPath(
+    return ShaderMask(
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (rect) => const LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        colors: [Colors.white, Colors.white, Colors.transparent],
+        stops: [0.0, 0.72, 1.0],
+      ).createShader(rect),
+      child: ClipPath(
       clipper: _PanelClipper(),
       child: Container(
         decoration: const BoxDecoration(gradient: _panelGradient),
@@ -983,6 +991,7 @@ class _BrandPanelWide extends StatelessWidget {
             );
           },
         ),
+      ),
       ),
     );
   }

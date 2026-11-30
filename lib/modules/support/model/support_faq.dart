@@ -6,6 +6,8 @@ class SupportFaq {
   final int displayOrder;
   final bool isActive;
 
+  final DateTime? createdDate;
+
   SupportFaq({
     required this.id,
     required this.question,
@@ -13,6 +15,7 @@ class SupportFaq {
     required this.category,
     required this.displayOrder,
     required this.isActive,
+    this.createdDate,
   });
 
   factory SupportFaq.fromJson(Map<String, dynamic> json) {
@@ -25,6 +28,9 @@ class SupportFaq {
           ? (json['displayOrder'] as num).toInt()
           : int.tryParse('${json['displayOrder']}') ?? 0,
       isActive: json['isActive'] != false,
+      createdDate: DateTime.tryParse(
+        (json['createdDate'] ?? json['createdAt'] ?? '').toString(),
+      ),
     );
   }
 

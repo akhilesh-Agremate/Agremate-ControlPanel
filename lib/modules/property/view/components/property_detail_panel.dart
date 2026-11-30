@@ -148,27 +148,7 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
         widget.property.primaryTenantName != null &&
         widget.property.primaryTenantName!.isNotEmpty;
 
-    Widget statusBadge;
-    switch (widget.property.status) {
-      case PropertyStatus.rented:
-        statusBadge = StatusBadge.rented();
-        break;
-      case PropertyStatus.available:
-        statusBadge = StatusBadge.available();
-        break;
-      case PropertyStatus.booked:
-        statusBadge = StatusBadge.booked();
-        break;
-      case PropertyStatus.requested:
-        statusBadge = StatusBadge.requested();
-        break;
-      case PropertyStatus.maintenance:
-        statusBadge = StatusBadge.maintenance();
-        break;
-      case PropertyStatus.unknown:
-        statusBadge = StatusBadge.unknown();
-        break;
-    }
+    final statusBadge = StatusBadge.forProperty(widget.property.status);
 
     final landlordCard = _buildContactCard(
       title: 'Landlord',
@@ -212,7 +192,7 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
               vertical: MediaQuery.sizeOf(context).width < 600 ? 8 : 10,
             ),
             child: MediaQuery.sizeOf(context).width < 600
-                ? _mobileDetailHeader(pc, nav, statusBadge)
+                ? _mobileDetailHeader(pc, nav)
                 : _AdaptiveHeader(
               children: [
                 IconButton(
@@ -269,10 +249,8 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
                         side: const BorderSide(color: AppTheme.accentRed),
                       ),
                     ),
-                    const SizedBox(width: 12),
                   ],
                 ],
-                statusBadge,
               ],
             ),
           ),
@@ -303,7 +281,7 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _buildHeroRow(),
+                      _buildHeroRow(statusBadge),
                       const SizedBox(height: 20),
                       _buildDetailsAndContacts(
                         isWide: isWide,
@@ -345,7 +323,6 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
   Widget _mobileDetailHeader(
     PropertyController pc,
     NavigationController nav,
-    Widget statusBadge,
   ) {
     final buttonShape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(20),
@@ -425,7 +402,6 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
                     shape: buttonShape,
                   ),
                 ),
-              statusBadge,
             ],
           ),
         ],
@@ -657,7 +633,7 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
     );
   }
 
-  Widget _buildHeroRow() {
+  Widget _buildHeroRow(Widget statusBadge) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final stacked = constraints.maxWidth < 720;
@@ -690,6 +666,7 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
                         children: [
                           Container(
                             width: 48,
+                            height: 48,
                             margin: const EdgeInsets.only(right: 8),
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(8),
@@ -699,10 +676,16 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
                                     : Colors.black12,
                                 width: isSelected ? 2 : 1,
                               ),
-                              image: DecorationImage(
-                                image: NetworkImage(imgUrl),
-                                fit: BoxFit.cover,
-                              ),
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: WebNetworkImage(
+                              url: imgUrl,
+                              fit: BoxFit.cover,
+                              viewIdSuffix: 'thumb-$index',
+                              onTap: () {
+                                setState(() => _currentImageUrl = imgUrl);
+                                _showImageGallery(context, index);
+                              },
                             ),
                           ),
                           if (isCover)
@@ -744,13 +727,30 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
         final info = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              widget.property.name,
-              style: AppTheme.heading1.copyWith(
-                fontSize: 24,
-                color: Colors.black,
-              ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Text(
+                    widget.property.name,
+                    style: AppTheme.heading1.copyWith(
+                      fontSize: 24,
+                      color: Colors.black,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                statusBadge,
+              ],
             ),
+            if (widget.property.createdAt != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  'Created: ${DateFormat('d MMM yyyy').format(widget.property.createdAt!.toLocal())}',
+                  style: AppTheme.caption.copyWith(color: Colors.black),
+                ),
+              ),
             Builder(
               builder: (_) {
                 final door = _placeValue(['doorNumber']);
@@ -854,23 +854,20 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
       return _placeholderHero(height);
     }
 
-    return Image.network(
-      url,
+    var index = widget.property.images.indexOf(url);
+    if (index < 0) index = 0;
+    return SizedBox(
       height: height,
       width: double.infinity,
-      fit: BoxFit.cover,
-      loadingBuilder: (context, child, loadingProgress) {
-        if (loadingProgress == null) return child;
-        return Container(
-          height: height,
-          width: double.infinity,
-          color: Colors.grey.shade100,
-          child: const Center(
-            child: CircularProgressIndicator(color: AppTheme.accentBlue),
-          ),
-        );
-      },
-      errorBuilder: (context, error, stackTrace) => _placeholderHero(height),
+      child: WebNetworkImage(
+        url: url,
+        fit: BoxFit.cover,
+        errorWidget: (_) => _placeholderHero(height),
+        viewIdSuffix: 'hero-${widget.property.id}',
+        onTap: widget.property.images.isEmpty
+            ? null
+            : () => _showImageGallery(context, index),
+      ),
     );
   }
 
@@ -1286,11 +1283,18 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
       final name =
           (json['fileName'] ?? json['name'] ?? 'Document').toString();
       final fileUrl = _documentUrl(
-        (json['relativePath'] ?? json['url'] ?? json['fileUrl'] ?? '')
+        (json['originalUrl'] ??
+                json['absolutePath'] ??
+                json['fileUrl'] ??
+                json['url'] ??
+                json['relativePath'] ??
+                json['documentUrl'] ??
+                '')
             .toString(),
       );
       final thumbUrl = _documentUrl(
-        (json['thumbnailUrl'] ?? '').toString(),
+        (json['thumbnailUrl'] ?? json['absolutePath'] ?? json['fileUrl'] ?? '')
+            .toString(),
       );
       final type = (json['documentType'] ?? json['fileType'] ?? '').toString();
       docs.add({
@@ -1366,6 +1370,30 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
     );
   }
 
+  void _openUploadedDocument({
+    required String name,
+    required String url,
+    required bool isPdf,
+  }) {
+    if (url.isEmpty) return;
+    if (isPdf) {
+      Navigator.of(context, rootNavigator: true).push(
+        MaterialPageRoute(
+          builder: (_) => FullPdfPage(url: url, title: name),
+        ),
+      );
+      return;
+    }
+    if (_isImageDocument(name, url)) {
+      showWebImagePreview(url);
+      return;
+    }
+    setState(() {
+      _openDocName = name;
+      _openDocUrl = url;
+    });
+  }
+
   Widget _buildDocumentThumb({
     required int index,
     required String name,
@@ -1384,21 +1412,11 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
     return KeyedSubtree(
       key: ValueKey('property_doc_${index}_${name}_$url'),
       child: InkWell(
-        onTap: () {
-          final docUrl = url.isNotEmpty ? url : thumb;
-          if (isPdf) {
-            Navigator.of(context, rootNavigator: true).push(
-              MaterialPageRoute(
-                builder: (_) => FullPdfPage(url: docUrl, title: name),
-              ),
-            );
-            return;
-          }
-          setState(() {
-            _openDocName = name;
-            _openDocUrl = docUrl;
-          });
-        },
+        onTap: () => _openUploadedDocument(
+          name: name,
+          url: url.isNotEmpty ? url : thumb,
+          isPdf: isPdf,
+        ),
         borderRadius: BorderRadius.circular(14),
         child: Container(
           width: 72,
@@ -1412,12 +1430,16 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
           child: ClipRRect(
             borderRadius: BorderRadius.circular(8),
             child: isImage && thumb.isNotEmpty
-                ? Image.network(
-                    thumb,
+                ? WebNetworkImage(
+                    url: thumb,
                     fit: BoxFit.cover,
-                    width: double.infinity,
-                    height: double.infinity,
-                    errorBuilder: (_, __, ___) => ColoredBox(
+                    viewIdSuffix: 'doc-$index',
+                    onTap: () => _openUploadedDocument(
+                      name: name,
+                      url: url.isNotEmpty ? url : thumb,
+                      isPdf: isPdf,
+                    ),
+                    errorWidget: (_) => ColoredBox(
                       color: Colors.white,
                       child: Icon(
                         Icons.image_outlined,
@@ -1582,8 +1604,8 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
                       Expanded(
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(16),
-                          child: Image.network(
-                            widget.property.images[currentIndex],
+                          child: WebNetworkImage(
+                            url: widget.property.images[currentIndex],
                             fit: BoxFit.contain,
                           ),
                         ),

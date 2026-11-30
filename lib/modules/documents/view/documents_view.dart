@@ -1,6 +1,8 @@
+import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:intl/intl.dart';
 import 'package:agremate_admin/core/theme/theme.dart';
 import 'package:agremate_admin/core/widgets/web_network_image.dart';
 import 'package:agremate_admin/modules/documents/controller/document_controller.dart';
@@ -146,7 +148,10 @@ class _DocumentPropertyCard extends StatelessWidget {
         (prop.primaryTenantName != null && prop.primaryTenantName!.isNotEmpty)
             ? prop.primaryTenantName!
             :  AppStrings.notAvailable;
-    final hasImage = prop.imageUrl != null && prop.imageUrl!.trim().isNotEmpty;
+    final imageUrl = (prop.imageUrl ?? '').trim().isNotEmpty
+        ? prop.imageUrl!.trim()
+        : (prop.images.isNotEmpty ? prop.images.first : '');
+    final hasImage = imageUrl.isNotEmpty;
 
     return SizedBox(
       width: width,
@@ -183,10 +188,10 @@ class _DocumentPropertyCard extends StatelessWidget {
                 children: [
                   if (hasImage)
                     _greyPhoto(
-                      Image.network(
-                        prop.imageUrl!,
+                      WebNetworkImage(
+                        url: imageUrl,
                         fit: BoxFit.cover,
-                        errorBuilder: (c, e, s) => _placeholder(),
+                        errorWidget: (_) => _placeholder(),
                       ),
                     )
                   else
@@ -515,12 +520,74 @@ class _PropertyDocumentsView extends StatelessWidget {
   }
 
   Widget _buildDocumentCard(BuildContext context, DocumentModel file, bool isSuperAdmin) {
+    final isMobile = MediaQuery.sizeOf(context).width < 600;
+    final typeLabel = Text(
+      file.fileType?.toUpperCase() ?? 'FILE',
+      style: const TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+        color: AppColors.hintGrey,
+      ),
+    );
+    final tagChip = file.tag != null && file.tag!.isNotEmpty
+        ? Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: const Color(0xFFE8F1FD),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(
+              file.tag!,
+              style: const TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF2083D5),
+              ),
+            ),
+          )
+        : null;
+    final dateLabel = file.createdAt != null
+        ? Text(
+            DateFormat('d MMM yyyy').format(file.createdAt!.toLocal()),
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: AppColors.hintGrey,
+            ),
+          )
+        : null;
+    final actions = <Widget>[
+      if ((file.relativePath ?? '').isNotEmpty) ...[
+        _roundIconButton(
+          icon: Icons.visibility_outlined,
+          tooltip: 'Preview',
+          background: Colors.transparent,
+          iconColor: Colors.black,
+          onTap: () => _openDocument(context, file),
+        ),
+        _roundIconButton(
+          icon: Icons.download_rounded,
+          tooltip: 'Download',
+          background: Colors.transparent,
+          iconColor: const Color(0xFF475569),
+          onTap: () => downloadFileWeb(file.relativePath!, file.name),
+        ),
+      ],
+      if (isSuperAdmin && file.isDeletable)
+        _roundIconButton(
+          icon: Icons.delete_outline_rounded,
+          tooltip: 'Delete',
+          background: Colors.transparent,
+          iconColor: const Color(0xFFDC2626),
+          onTap: () => _confirmDelete(context, file),
+        ),
+    ];
     return InkWell(
       borderRadius: BorderRadius.circular(12),
       child: Container(
         margin: const EdgeInsets.only(bottom: 12),
         padding: EdgeInsets.symmetric(
-          horizontal: MediaQuery.sizeOf(context).width < 600 ? 12 : 20,
+          horizontal: isMobile ? 12 : 20,
           vertical: 16,
         ),
         decoration: BoxDecoration(
@@ -544,7 +611,7 @@ class _PropertyDocumentsView extends StatelessWidget {
                 size: 24,
               ),
             ),
-            SizedBox(width: MediaQuery.sizeOf(context).width < 600 ? 10 : 16),
+            SizedBox(width: isMobile ? 10 : 16),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -560,69 +627,65 @@ class _PropertyDocumentsView extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 2),
-                  Row(
-                    children: [
-                      Text(
-                        file.fileType?.toUpperCase() ?? 'FILE',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.hintGrey,
-                        ),
-                      ),
-                      if (file.tag != null && file.tag!.isNotEmpty) ...[
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFE8F1FD),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            file.tag!,
-                            style: const TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFF2083D5),
-                            ),
-                          ),
-                        ),
+                  if (isMobile)
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        typeLabel,
+                        if (tagChip != null) tagChip,
+                        if (dateLabel != null) dateLabel,
                       ],
-                    ],
-                  ),
+                    )
+                  else
+                    Row(
+                      children: [
+                        typeLabel,
+                        if (tagChip != null) ...[
+                          const SizedBox(width: 8),
+                          tagChip,
+                        ],
+                        if (dateLabel != null) ...[
+                          const SizedBox(width: 8),
+                          dateLabel,
+                        ],
+                      ],
+                    ),
                 ],
               ),
             ),
             const SizedBox(width: 8),
-            if ((file.relativePath ?? '').isNotEmpty) ...[
-              _roundIconButton(
-                icon: Icons.visibility_outlined,
-                tooltip: 'Preview',
-                background: Colors.transparent,
-                iconColor: Colors.black,
-                onTap: () => _openDocument(context, file),
-              ),
-              const SizedBox(width: 4),
-              _roundIconButton(
-                icon: Icons.download_rounded,
-                tooltip: 'Download',
-                background: Colors.transparent,
-                iconColor: const Color(0xFF475569),
-                onTap: () => downloadFileWeb(file.relativePath!, file.name),
-              ),
-            ],
-            if (isSuperAdmin && file.isDeletable) ...[
-              const SizedBox(width: 4),
-              _roundIconButton(
-                icon: Icons.delete_outline_rounded,
-                tooltip: 'Delete',
-                background: Colors.transparent,
-                iconColor: const Color(0xFFDC2626),
-                onTap: () => _confirmDelete(context, file),
-              ),
+            if (isMobile)
+              Row(mainAxisSize: MainAxisSize.min, children: actions)
+            else ...[
+              if ((file.relativePath ?? '').isNotEmpty) ...[
+                _roundIconButton(
+                  icon: Icons.visibility_outlined,
+                  tooltip: 'Preview',
+                  background: Colors.transparent,
+                  iconColor: Colors.black,
+                  onTap: () => _openDocument(context, file),
+                ),
+                const SizedBox(width: 4),
+                _roundIconButton(
+                  icon: Icons.download_rounded,
+                  tooltip: 'Download',
+                  background: Colors.transparent,
+                  iconColor: const Color(0xFF475569),
+                  onTap: () => downloadFileWeb(file.relativePath!, file.name),
+                ),
+              ],
+              if (isSuperAdmin && file.isDeletable) ...[
+                const SizedBox(width: 4),
+                _roundIconButton(
+                  icon: Icons.delete_outline_rounded,
+                  tooltip: 'Delete',
+                  background: Colors.transparent,
+                  iconColor: const Color(0xFFDC2626),
+                  onTap: () => _confirmDelete(context, file),
+                ),
+              ],
             ],
           ],
         ),
@@ -876,6 +939,7 @@ class CreateDocumentDialog extends StatefulWidget {
 class CreateDocumentDialogState extends State<CreateDocumentDialog> {
   PlatformFile? _file;
   bool _uploading = false;
+  CancelToken? _uploadCancel;
 
   DocumentCategory? _category;
   DocumentEntity? _entity;
@@ -906,8 +970,14 @@ class CreateDocumentDialogState extends State<CreateDocumentDialog> {
     });
   }
 
+  void _stopUpload() {
+    final token = _uploadCancel;
+    if (token != null && !token.isCancelled) token.cancel('Upload cancelled');
+  }
+
   @override
   void dispose() {
+    _stopUpload();
     super.dispose();
   }
 
@@ -919,6 +989,14 @@ class CreateDocumentDialogState extends State<CreateDocumentDialog> {
     } catch (e) {
       AppToast.error(e.toString());
     }
+  }
+
+  String _entityLabel(DocumentEntity e) {
+    final extra = e.additionalInfo.trim();
+    if (extra.isEmpty || extra.replaceAll(',', '').trim().isEmpty) {
+      return e.name;
+    }
+    return '${e.name} · $extra';
   }
 
   Widget _label(String text) => Padding(
@@ -1098,9 +1176,7 @@ class CreateDocumentDialogState extends State<CreateDocumentDialog> {
                         .map((e) => DropdownMenuItem(
                               value: e,
                               child: Text(
-                                e.additionalInfo.isEmpty
-                                    ? e.name
-                                    : '${e.name} · ${e.additionalInfo}',
+                                _entityLabel(e),
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ))
@@ -1189,7 +1265,10 @@ class CreateDocumentDialogState extends State<CreateDocumentDialog> {
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   TextButton(
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: () {
+                      _stopUpload();
+                      Navigator.pop(context);
+                    },
                     child: const Text('Cancel'),
                   ),
                   const SizedBox(width: 8),
@@ -1237,11 +1316,13 @@ class CreateDocumentDialogState extends State<CreateDocumentDialog> {
       AppToast.error('Please choose a file to upload.');
       return;
     }
+    _uploadCancel = CancelToken();
     setState(() => _uploading = true);
     final ok = await _dc.uploadDocument(
       file: _file!,
       category: category,
       entityId: _entity!.id,
+      cancelToken: _uploadCancel,
     );
     if (!mounted) return;
     setState(() => _uploading = false);

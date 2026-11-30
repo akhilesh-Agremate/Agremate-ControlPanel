@@ -4,6 +4,7 @@ import 'package:agremate_admin/core/theme/theme.dart';
 import 'package:agremate_admin/core/widgets/glass_card.dart';
 import 'package:agremate_admin/core/widgets/kpi_card.dart';
 import 'package:agremate_admin/core/widgets/status_badge.dart';
+import 'package:agremate_admin/core/widgets/web_network_image.dart';
 import 'package:agremate_admin/modules/layout/controller/navigation_controller.dart';
 import 'package:agremate_admin/modules/property/controller/property_controller.dart';
 import 'package:flutter/material.dart';
@@ -275,34 +276,8 @@ class _PropertyCard extends StatelessWidget {
         prop.primaryTenantName != null && prop.primaryTenantName!.isNotEmpty;
     final hasImage = prop.imageUrl != null && prop.imageUrl!.trim().isNotEmpty;
 
-    Widget statusBadge;
-    Color statusColor;
-    switch (prop.status) {
-      case PropertyStatus.rented:
-        statusBadge = StatusBadge.rented();
-        statusColor = AppTheme.statusRentedText;
-        break;
-      case PropertyStatus.available:
-        statusBadge = StatusBadge.available();
-        statusColor = AppTheme.statusAvailableText;
-        break;
-      case PropertyStatus.booked:
-        statusBadge = StatusBadge.booked();
-        statusColor = AppTheme.accentPurple;
-        break;
-      case PropertyStatus.requested:
-        statusBadge = StatusBadge.requested();
-        statusColor = AppTheme.statusRequestedText;
-        break;
-      case PropertyStatus.maintenance:
-        statusBadge = StatusBadge.maintenance();
-        statusColor = AppTheme.statusMaintenanceText;
-        break;
-      case PropertyStatus.unknown:
-        statusBadge = StatusBadge.unknown();
-        statusColor = const Color(0xFF9E9E9E);
-        break;
-    }
+    final statusBadge = StatusBadge.forProperty(prop.status);
+    final statusColor = StatusBadge.colorFor(prop.status);
 
     return SizedBox(
       width: width,
@@ -321,10 +296,10 @@ class _PropertyCard extends StatelessWidget {
               fit: StackFit.expand,
               children: [
                 if (hasImage)
-                  Image.network(
-                    prop.imageUrl!,
+                  WebNetworkImage(
+                    url: prop.imageUrl!,
                     fit: BoxFit.cover,
-                    errorBuilder: (c, e, s) => _placeholder(),
+                    errorWidget: (_) => _placeholder(),
                   )
                 else
                   _placeholder(),

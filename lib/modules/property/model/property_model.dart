@@ -3,7 +3,19 @@ import 'package:agremate_admin/core/utils/app_logger.dart';
 
 import '../../../config.dart';
 
-enum PropertyStatus { rented, available, booked, requested, maintenance, unknown }
+enum PropertyStatus {
+  available,
+  requested,
+  booked,
+  tenantSigned,
+  landlordSigned,
+  paymentPending,
+  rented,
+  preBooked,
+  maintenance,
+  pendingDeletion,
+  unknown,
+}
 
 class PropertyAddress {
   final String address;
@@ -63,7 +75,7 @@ class PropertyModel {
   final String propertyType;
   final int totalUnits;
   final int occupiedUnits;
-  final DateTime createdAt;
+  final DateTime? createdAt;
   final Map<String, dynamic> rawJson;
   final List<Map<String, String>> amenitiesList;
   final DateTime? tenancyStartDate;
@@ -114,7 +126,7 @@ class PropertyModel {
     this.propertyType = 'Apartment',
     this.totalUnits = 1,
     this.occupiedUnits = 0,
-    required this.createdAt,
+    this.createdAt,
     this.rawJson = const {},
     this.amenitiesList = const [],
     this.tenancyStartDate,
@@ -251,13 +263,14 @@ class PropertyModel {
       if (rawImages is List) {
         for (final item in rawImages) {
           if (item is Map) {
-            final u = (item['absolutePath'] ??
-                item['fileUrl'] ??
-                item['url'] ??
-                item['thumbnailUrl'] ??
-                item['relativePath'] ??
-                '')
-                .toString();
+            final u = _firstText(item, const [
+              'originalUrl',
+              'absolutePath',
+              'thumbnailUrl',
+              'fileUrl',
+              'url',
+              'relativePath',
+            ]);
             if (u.isNotEmpty) {
               final resolved = _resolveMediaUrl(u);
               if (resolved.isNotEmpty && !images.contains(resolved)) {
@@ -290,7 +303,7 @@ class PropertyModel {
             'Unnamed Property',
         address: addr,
         isOwner: json['isOwner'] ?? true,
-        status: _parseStatus(json['status']?.toString()),
+        status: parseStatus(json['status']),
         rentAmount: (json['rentAmount'] as num?)?.toDouble() ??
             (json['rent'] as num?)?.toDouble() ??
             (json['price'] as num?)?.toDouble() ??
@@ -309,7 +322,10 @@ class PropertyModel {
         images: images,
         imageIds: imageIds,
         imageUrl: images.isNotEmpty ? images[0] : null,
-        createdAt: DateTime.now(),
+        createdAt: DateTime.tryParse(
+          (json['createdDate'] ?? json['createdAt'] ?? json['createdOn'] ?? '')
+              .toString(),
+        ),
         city: addr.address
             .split(',')
             .lastWhere((s) => s.trim().isNotEmpty, orElse: () => '')
@@ -353,6 +369,14 @@ class PropertyModel {
   static String get _mediaBaseUrl =>
       ConfigEnvironments.getEnvironments()['mediaBaseUrl'] ?? '';
 
+  static String _firstText(Map item, List<String> keys) {
+    for (final key in keys) {
+      final value = item[key]?.toString().trim() ?? '';
+      if (value.isNotEmpty && value.toLowerCase() != 'null') return value;
+    }
+    return '';
+  }
+
   static String _resolveMediaUrl(String? path) {
     final value = path?.trim() ?? '';
     if (value.isEmpty || value.toLowerCase() == 'null') return '';
@@ -360,20 +384,103 @@ class PropertyModel {
     return '$_mediaBaseUrl${value.startsWith('/') ? value.substring(1) : value}';
   }
 
-  static PropertyStatus _parseStatus(String? status) {
-    switch (status?.toLowerCase()) {
-      case 'rented':
-        return PropertyStatus.rented;
+  static PropertyStatus parseStatus(dynamic status) {
+    if (status is num) return fromIndex(status.toInt());
+    final raw = status?.toString().trim() ?? '';
+    if (raw.isEmpty || raw.toLowerCase() == 'null') {
+      return PropertyStatus.unknown;
+    }
+    final asInt = int.tryParse(raw);
+    if (asInt != null) return fromIndex(asInt);
+    switch (raw.toLowerCase().replaceAll(RegExp(r'[\s_-]'), '')) {
       case 'available':
         return PropertyStatus.available;
-      case 'booked':
-        return PropertyStatus.booked;
       case 'requested':
         return PropertyStatus.requested;
+      case 'booked':
+        return PropertyStatus.booked;
+      case 'tenantsignaturesigned':
+      case 'tenantsigned':
+        return PropertyStatus.tenantSigned;
+      case 'landlordsignaturesigned':
+      case 'landlordsigned':
+        return PropertyStatus.landlordSigned;
+      case 'firstmonthrentalpayment':
+      case 'paymentpending':
+        return PropertyStatus.paymentPending;
+      case 'rented':
+        return PropertyStatus.rented;
+      case 'prebooking':
+      case 'prebooked':
+        return PropertyStatus.preBooked;
       case 'maintenance':
         return PropertyStatus.maintenance;
+      case 'pendingdeletion':
+        return PropertyStatus.pendingDeletion;
       default:
         return PropertyStatus.unknown;
+    }
+  }
+
+  static PropertyStatus fromIndex(int value) {
+    switch (value) {
+      case 0:
+        return PropertyStatus.available;
+      case 1:
+        return PropertyStatus.requested;
+      case 2:
+        return PropertyStatus.booked;
+      case 3:
+        return PropertyStatus.tenantSigned;
+      case 4:
+        return PropertyStatus.landlordSigned;
+      case 5:
+        return PropertyStatus.paymentPending;
+      case 6:
+        return PropertyStatus.rented;
+      case 8:
+        return PropertyStatus.preBooked;
+      case 10:
+        return PropertyStatus.maintenance;
+      case 11:
+        return PropertyStatus.pendingDeletion;
+      default:
+        return PropertyStatus.unknown;
+    }
+  }
+
+  int get statusIndex {
+    final raw = rawJson['status'];
+    if (raw is num) return raw.toInt();
+    final parsed = int.tryParse(raw?.toString().trim() ?? '');
+    if (parsed != null) return parsed;
+    return indexOf(status);
+  }
+
+  static int indexOf(PropertyStatus status) {
+    switch (status) {
+      case PropertyStatus.available:
+        return 0;
+      case PropertyStatus.requested:
+        return 1;
+      case PropertyStatus.booked:
+        return 2;
+      case PropertyStatus.tenantSigned:
+        return 3;
+      case PropertyStatus.landlordSigned:
+        return 4;
+      case PropertyStatus.paymentPending:
+        return 5;
+      case PropertyStatus.rented:
+        return 6;
+      case PropertyStatus.preBooked:
+        return 8;
+      case PropertyStatus.maintenance:
+        return 10;
+      case PropertyStatus.pendingDeletion:
+        return 11;
+      case PropertyStatus.unknown:
+        return 0;
     }
   }
 
@@ -423,18 +530,30 @@ class PropertyModel {
 
   String get statusLabel {
     switch (status) {
-      case PropertyStatus.rented:
-        return 'Rented';
       case PropertyStatus.available:
         return 'Available';
-      case PropertyStatus.booked:
-        return 'Booked';
       case PropertyStatus.requested:
         return 'Requested';
+      case PropertyStatus.booked:
+        return 'Booked';
+      case PropertyStatus.tenantSigned:
+        return 'Tenant Signed';
+      case PropertyStatus.landlordSigned:
+        return 'Landlord Signed';
+      case PropertyStatus.paymentPending:
+        return 'Payment Pending';
+      case PropertyStatus.rented:
+        return 'Rented';
+      case PropertyStatus.preBooked:
+        return 'Pre-Booked';
       case PropertyStatus.maintenance:
         return 'Maintenance';
+      case PropertyStatus.pendingDeletion:
+        return 'Pending Deletion';
       case PropertyStatus.unknown:
         return 'Unknown';
     }
   }
+
+  String get backendStatus => statusLabel;
 }

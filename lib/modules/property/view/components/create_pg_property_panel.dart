@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:html' as html;
 import 'dart:math';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -9,6 +11,7 @@ import '../../../../core/utils/responsive.dart';
 import '../../../auth/controller/auth_controller.dart';
 import '../../model/amenity_model.dart';
 import '../../model/pg_property_detail_model.dart';
+import '../../model/property_model.dart';
 import 'add_property_panel.dart' show PickedFile;
 import 'property_upload.dart';
 import 'package:agremate_admin/modules/property/repository/property_repository.dart';
@@ -90,6 +93,11 @@ class _PgFloorDraft {
 
   _PgFloorDraft({required this.name, List<_PgRoomDraft>? rooms})
       : rooms = rooms ?? [];
+}
+
+class _PgDraftStore {
+  static Map<String, dynamic>? saved;
+  static const key = 'agremate_create_pg_draft';
 }
 
 class _CreatePgPropertyPanelState extends State<CreatePgPropertyPanel> {
@@ -178,6 +186,7 @@ class _CreatePgPropertyPanelState extends State<CreatePgPropertyPanel> {
 
   bool _submitting = false;
   bool _reading = false;
+  bool _pgDraftCleared = false;
   bool get _showLandlordSection {
     final auth =
     Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
@@ -190,7 +199,23 @@ class _CreatePgPropertyPanelState extends State<CreatePgPropertyPanel> {
     if (widget.initial != null) {
       _prefill(widget.initial!);
     } else {
-    _buildLayoutFromPattern();
+      _buildLayoutFromPattern();
+      _loadPgDraft();
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (_PgDraftStore.saved != null) {
+          await _askPgResume();
+        }
+        if (!mounted || addressC.text.trim().isNotEmpty) return;
+        final place = await fetchCurrentAddress();
+        if (!mounted || place == null || addressC.text.trim().isNotEmpty) return;
+        setState(() {
+          addressC.text = place.address;
+          latitude = place.latitude;
+          longitude = place.longitude;
+          if (place.city.isNotEmpty) cityC.text = place.city;
+          if (place.pincode.isNotEmpty) pincodeC.text = place.pincode;
+        });
+      });
     }
   }
 
@@ -206,6 +231,7 @@ class _CreatePgPropertyPanelState extends State<CreatePgPropertyPanel> {
 
   @override
   void dispose() {
+    if (!_isEdit && !_pgDraftCleared) _savePgDraft();
     for (final c in [
       landlordNameC,
       landlordPhoneC,
@@ -229,6 +255,362 @@ class _CreatePgPropertyPanelState extends State<CreatePgPropertyPanel> {
       c.dispose();
     }
     super.dispose();
+  }
+
+  bool _pgHasData() {
+    if (nameC.text.trim().isNotEmpty) return true;
+    if (descC.text.trim().isNotEmpty) return true;
+    if (landlordNameC.text.trim().isNotEmpty) return true;
+    if (landlordPhoneC.text.trim().isNotEmpty) return true;
+    if (landlordEmailC.text.trim().isNotEmpty) return true;
+    if (extraPropertiesC.text.trim().isNotEmpty) return true;
+    if (doorC.text.trim().isNotEmpty) return true;
+    if (floorC.text.trim().isNotEmpty) return true;
+    if (cityC.text.trim().isNotEmpty) return true;
+    if (pincodeC.text.trim().isNotEmpty) return true;
+    if (addressC.text.trim().isNotEmpty) return true;
+    if (latitude != null || longitude != null) return true;
+    if (advanceC.text.trim().isNotEmpty) return true;
+    final rentDigits = rentC.text.replaceAll(RegExp(r'[^\d]'), '');
+    if (rentDigits.isNotEmpty && rentDigits != '6000') return true;
+    if (paymentDate != null) return true;
+    if (contractRefC.text.trim().isNotEmpty) return true;
+    if (agreementStartDateC.text.trim().isNotEmpty) return true;
+    if (maintenanceFeesC.text.trim().isNotEmpty) return true;
+    if (rentIncrementC.text.trim().isNotEmpty) return true;
+    if (selectedRules.isNotEmpty) return true;
+    if (selectedAmenityIds.isNotEmpty) return true;
+    if (amenityDetailMap.isNotEmpty) return true;
+    if (photos.isNotEmpty || documents.isNotEmpty) return true;
+    if (pgType != 1 || genderAllowed != 1) return true;
+    if (floorsCount != 1 || roomsPerFloor != 1 || bedsPerRoom != 1) return true;
+    if (bedrooms != null ||
+        bathrooms != null ||
+        kitchen != null ||
+        builtYear != null ||
+        zone != null) {
+      return true;
+    }
+    if (periodMonths != null || lockInPeriodMonths != null) return true;
+    for (final floor in floors) {
+      for (final room in floor.rooms) {
+        if (room.photos.isNotEmpty || room.roomAmenities.isNotEmpty) return true;
+        if (room.rentOverride != null || room.advanceOverride != null) {
+          return true;
+        }
+        for (final bed in room.beds) {
+          if (bed.isOccupied ||
+              bed.tenantName.trim().isNotEmpty ||
+              bed.tenantPhone.trim().isNotEmpty ||
+              bed.tenantEmail.trim().isNotEmpty ||
+              bed.tenantStart != null ||
+              bed.rent != null ||
+              bed.advance != null) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  List<Map<String, String>> _pgFiles(List<PickedFile> files) {
+    return files
+        .map(
+          (f) => {
+            'name': f.name,
+            'ext': f.extension ?? '',
+            'b': base64Encode(f.bytes),
+          },
+        )
+        .toList();
+  }
+
+  List<PickedFile> _pgFilesFrom(dynamic raw) {
+    final out = <PickedFile>[];
+    if (raw is! List) return out;
+    for (final item in raw) {
+      if (item is! Map) continue;
+      try {
+        out.add(
+          PickedFile(
+            name: item['name']?.toString() ?? 'file',
+            extension: item['ext']?.toString(),
+            bytes: base64Decode(item['b']?.toString() ?? ''),
+          ),
+        );
+      } catch (_) {}
+    }
+    return out;
+  }
+
+  void _savePgDraft() {
+    if (!_pgHasData()) {
+      _PgDraftStore.saved = null;
+      html.window.localStorage.remove(_PgDraftStore.key);
+      return;
+    }
+    final map = <String, dynamic>{
+      'name': nameC.text,
+      'desc': descC.text,
+      'landlordName': landlordNameC.text,
+      'landlordPhone': landlordPhoneC.text,
+      'landlordEmail': landlordEmailC.text,
+      'pgType': pgType,
+      'genderAllowed': genderAllowed,
+      'extra': extraPropertiesC.text,
+      'rules': selectedRules.toList(),
+      'door': doorC.text,
+      'floor': floorC.text,
+      'city': cityC.text,
+      'pincode': pincodeC.text,
+      'address': addressC.text,
+      'latitude': latitude,
+      'longitude': longitude,
+      'bedrooms': bedrooms,
+      'bathrooms': bathrooms,
+      'kitchen': kitchen,
+      'builtYear': builtYear,
+      'zone': zone,
+      'amenityIds': selectedAmenityIds.toList(),
+      'amenityDetails': amenityDetailMap,
+      'rent': rentC.text,
+      'advance': advanceC.text,
+      'paymentDate': paymentDate,
+      'contractRef': contractRefC.text,
+      'agreementStart': agreementStartDateC.text,
+      'agreementDate': _agreementStartDate?.toIso8601String(),
+      'periodMonths': periodMonths,
+      'lockIn': lockInPeriodMonths,
+      'maintenance': maintenanceFeesC.text,
+      'increment': rentIncrementC.text,
+      'coverIndex': coverIndex,
+      'photos': _pgFiles(photos),
+      'documents': _pgFiles(documents),
+      'floorsCount': floorsCount,
+      'roomsPerFloor': roomsPerFloor,
+      'bedsPerRoom': bedsPerRoom,
+      'floors': floors.map((floor) {
+        return {
+          'name': floor.name,
+          'rooms': floor.rooms.map((room) {
+            return {
+              'id': room.id,
+              'name': room.name,
+              'sharingType': room.sharingType,
+              'rentOverride': room.rentOverride,
+              'advanceOverride': room.advanceOverride,
+              'roomAmenities': room.roomAmenities,
+              'photos': _pgFiles(room.photos),
+              'beds': room.beds.map((bed) {
+                return {
+                  'bedNumber': bed.bedNumber,
+                  'isOccupied': bed.isOccupied,
+                  'tenantName': bed.tenantName,
+                  'tenantPhone': bed.tenantPhone,
+                  'tenantEmail': bed.tenantEmail,
+                  'tenantStart': bed.tenantStart?.toIso8601String(),
+                  'rent': bed.rent,
+                  'advance': bed.advance,
+                };
+              }).toList(),
+            };
+          }).toList(),
+        };
+      }).toList(),
+    };
+    _PgDraftStore.saved = map;
+    try {
+      html.window.localStorage[_PgDraftStore.key] = jsonEncode(map);
+    } catch (_) {
+      map['photos'] = [];
+      map['documents'] = [];
+      try {
+        html.window.localStorage[_PgDraftStore.key] = jsonEncode(map);
+      } catch (_) {}
+    }
+  }
+
+  void _loadPgDraft() {
+    if (_PgDraftStore.saved != null) return;
+    final raw = html.window.localStorage[_PgDraftStore.key];
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final m = jsonDecode(raw);
+      if (m is Map<String, dynamic>) _PgDraftStore.saved = m;
+      if (m is Map && m is! Map<String, dynamic>) {
+        _PgDraftStore.saved = Map<String, dynamic>.from(m);
+      }
+    } catch (_) {}
+  }
+
+  void _applyPgDraft(Map<String, dynamic> m) {
+    nameC.text = m['name']?.toString() ?? '';
+    descC.text = m['desc']?.toString() ?? '';
+    landlordNameC.text = m['landlordName']?.toString() ?? '';
+    landlordPhoneC.text = m['landlordPhone']?.toString() ?? '';
+    landlordEmailC.text = m['landlordEmail']?.toString() ?? '';
+    pgType = (m['pgType'] as num?)?.toInt() ?? 1;
+    genderAllowed = (m['genderAllowed'] as num?)?.toInt() ?? 1;
+    extraPropertiesC.text = m['extra']?.toString() ?? '';
+    selectedRules
+      ..clear()
+      ..addAll(
+        m['rules'] is List ? m['rules'].map((e) => e.toString()) : <String>[],
+      );
+    doorC.text = m['door']?.toString() ?? '';
+    floorC.text = m['floor']?.toString() ?? '';
+    cityC.text = m['city']?.toString() ?? '';
+    pincodeC.text = m['pincode']?.toString() ?? '';
+    addressC.text = m['address']?.toString() ?? '';
+    latitude = (m['latitude'] as num?)?.toDouble();
+    longitude = (m['longitude'] as num?)?.toDouble();
+    bedrooms = (m['bedrooms'] as num?)?.toInt();
+    bathrooms = (m['bathrooms'] as num?)?.toInt();
+    kitchen = (m['kitchen'] as num?)?.toInt();
+    builtYear = (m['builtYear'] as num?)?.toInt();
+    zone = (m['zone'] as num?)?.toInt();
+    selectedAmenityIds
+      ..clear()
+      ..addAll(
+        m['amenityIds'] is List
+            ? m['amenityIds'].map((e) => e.toString())
+            : <String>[],
+      );
+    amenityDetailMap
+      ..clear()
+      ..addAll(
+        m['amenityDetails'] is Map
+            ? Map<String, String>.from(
+                (m['amenityDetails'] as Map).map(
+                  (k, v) => MapEntry(k.toString(), v.toString()),
+                ),
+              )
+            : {},
+      );
+    rentC.text = m['rent']?.toString() ?? '';
+    advanceC.text = m['advance']?.toString() ?? '';
+    paymentDate = (m['paymentDate'] as num?)?.toInt();
+    contractRefC.text = m['contractRef']?.toString() ?? '';
+    agreementStartDateC.text = m['agreementStart']?.toString() ?? '';
+    _agreementStartDate = DateTime.tryParse(m['agreementDate']?.toString() ?? '');
+    periodMonths = (m['periodMonths'] as num?)?.toInt();
+    lockInPeriodMonths = (m['lockIn'] as num?)?.toInt();
+    maintenanceFeesC.text = m['maintenance']?.toString() ?? '';
+    rentIncrementC.text = m['increment']?.toString() ?? '';
+    coverIndex = (m['coverIndex'] as num?)?.toInt() ?? 0;
+    photos
+      ..clear()
+      ..addAll(_pgFilesFrom(m['photos']));
+    documents
+      ..clear()
+      ..addAll(_pgFilesFrom(m['documents']));
+    floorsCount = (m['floorsCount'] as num?)?.toInt() ?? 1;
+    roomsPerFloor = (m['roomsPerFloor'] as num?)?.toInt() ?? 1;
+    bedsPerRoom = (m['bedsPerRoom'] as num?)?.toInt() ?? 1;
+    floors
+      ..clear()
+      ..addAll(_floorsFromStore(m['floors']));
+    if (floors.isEmpty) _buildLayoutFromPattern();
+  }
+
+  List<_PgFloorDraft> _floorsFromStore(dynamic raw) {
+    final out = <_PgFloorDraft>[];
+    if (raw is! List) return out;
+    for (final item in raw) {
+      if (item is! Map) continue;
+      final rooms = <_PgRoomDraft>[];
+      final roomRaw = item['rooms'];
+      if (roomRaw is List) {
+        for (final roomItem in roomRaw) {
+          if (roomItem is! Map) continue;
+          final beds = <_PgBedDraft>[];
+          final bedRaw = roomItem['beds'];
+          if (bedRaw is List) {
+            for (final bedItem in bedRaw) {
+              if (bedItem is! Map) continue;
+              beds.add(
+                _PgBedDraft(bedNumber: bedItem['bedNumber']?.toString() ?? 'A1')
+                  ..isOccupied = bedItem['isOccupied'] == true
+                  ..tenantName = bedItem['tenantName']?.toString() ?? ''
+                  ..tenantPhone = bedItem['tenantPhone']?.toString() ?? ''
+                  ..tenantEmail = bedItem['tenantEmail']?.toString() ?? ''
+                  ..tenantStart = DateTime.tryParse(
+                    bedItem['tenantStart']?.toString() ?? '',
+                  )
+                  ..rent = (bedItem['rent'] as num?)?.toInt()
+                  ..advance = (bedItem['advance'] as num?)?.toInt(),
+              );
+            }
+          }
+          final room = _PgRoomDraft(
+            id: roomItem['id']?.toString() ?? _generateUuidV4(),
+            name: roomItem['name']?.toString() ?? 'Room',
+            bedCount: beds.isEmpty ? 1 : beds.length,
+            roomAmenities: roomItem['roomAmenities'] is List
+                ? roomItem['roomAmenities'].map<String>((e) => e.toString()).toList()
+                : <String>[],
+          );
+          if (beds.isNotEmpty) room.beds = beds;
+          room.sharingType = (roomItem['sharingType'] as num?)?.toInt() ?? room.beds.length;
+          room.rentOverride = (roomItem['rentOverride'] as num?)?.toInt();
+          room.advanceOverride = (roomItem['advanceOverride'] as num?)?.toInt();
+          room.photos = _pgFilesFrom(roomItem['photos']);
+          rooms.add(room);
+        }
+      }
+      out.add(
+        _PgFloorDraft(name: item['name']?.toString() ?? 'Floor', rooms: rooms),
+      );
+    }
+    return out;
+  }
+
+  void _clearPgDraft() {
+    _PgDraftStore.saved = null;
+    html.window.localStorage.remove(_PgDraftStore.key);
+  }
+
+  void _dropPgDraft() {
+    _pgDraftCleared = true;
+    _clearPgDraft();
+  }
+
+  Future<void> _askPgResume() async {
+    if (!mounted || _PgDraftStore.saved == null) return;
+    final choice = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Continue this PG?'),
+        content: const Text(
+          'You already started a PG property. Resume the saved details, or start over with an empty form.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'start'),
+            child: const Text('Start Over'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF2F6BFF),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, 'resume'),
+            child: const Text('Resume'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (choice == 'resume') {
+      final draft = _PgDraftStore.saved;
+      if (draft != null) setState(() => _applyPgDraft(draft));
+    } else {
+      _clearPgDraft();
+    }
   }
 
   int _amount(String s) =>
@@ -382,13 +764,9 @@ class _CreatePgPropertyPanelState extends State<CreatePgPropertyPanel> {
         p.builtYear > 0 ? p.builtYear : (raw['builtYear'] as num?)?.toInt();
     zone = int.tryParse('${raw['zone'] ?? p.zone ?? 1}') ?? 1;
 
-    final st = raw['status'];
-    if (st is num) {
-      _status = st.toInt();
-    } else {
-      final t = '${p.status}'.toLowerCase();
-      _status = t.contains('rent') ? 1 : 0;
-    }
+    _status = PropertyModel.indexOf(
+      PropertyModel.parseStatus(raw['status'] ?? p.status),
+    );
 
     selectedRules.clear();
     for (final rule in p.houseRules) {
@@ -647,14 +1025,64 @@ class _CreatePgPropertyPanelState extends State<CreatePgPropertyPanel> {
     return out;
   }
 
+  Future<Map<String, dynamic>> _uploadListingFile(PickedFile f) {
+    return PropertyRepository().uploadPropertyFile(
+      f,
+      category: _isEdit ? 'PropertyImages' : 'TempPropertyUploads',
+      entityId: _isEdit ? widget.initial?.id : null,
+    );
+  }
+
+  Future<Map<String, dynamic>> _uploadRoomFile(
+    _PgRoomDraft room,
+    PickedFile f,
+  ) {
+    final useRoom = _isEdit && room.id.isNotEmpty;
+    return PropertyRepository().uploadPropertyFile(
+      f,
+      category: useRoom ? 'PGRoomImages' : 'TempPropertyUploads',
+      entityId: useRoom ? room.id : null,
+    );
+  }
+
+  Future<void> _setCover(int index) async {
+    setState(() => coverIndex = index);
+    if (!_isEdit) return;
+    final propertyId = widget.initial?.id ?? '';
+    if (propertyId.isEmpty) return;
+    String? documentId;
+    if (index < existingImageUrls.length) return;
+    final i = index - existingImageUrls.length;
+    if (i >= 0 && i < photos.length) {
+      documentId = photos[i].uploaded?['id']?.toString();
+    }
+    if (documentId == null || documentId.isEmpty) return;
+    try {
+      await PropertyRepository().setCoverImage(propertyId, documentId);
+    } catch (e) {
+      AppToast.error('$e'.replaceFirst('Exception: ', ''));
+    }
+  }
+
   Future<void> _pickPhotos() async {
     final added = <PickedFile>[];
     try {
-      final res = await FilePicker.pickFiles(type: FileType.image);
+      final res = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: PropertyUpload.imageExtensions,
+      );
       if (res.isEmpty) return;
-      setState(() => _reading = true);
+      final room = PropertyUpload.maxPhotos - photos.length;
+      if (room <= 0) {
+        AppToast.error('You can add up to 15 photos.');
+        return;
+      }
       if (!mounted) return;
-      final ok = PropertyUpload.withinLimit(await _readAll(res));
+      final checked = await PropertyUpload.checkFiles(
+        await _readAll(res),
+        imagesOnly: true,
+      );
+      final ok = PropertyUpload.takePhotoSlots(checked, photos.length);
       if (ok.isEmpty) return;
       added.addAll(ok);
       setState(() => photos.addAll(ok));
@@ -666,11 +1094,14 @@ class _CreatePgPropertyPanelState extends State<CreatePgPropertyPanel> {
     if (added.isNotEmpty && mounted) {
       await PropertyUpload.uploadNow(
         added,
-        PropertyRepository().uploadPropertyFile,
+        _uploadListingFile,
         () => mounted,
         setState,
         context,
       );
+      if (mounted) {
+        setState(() => photos.removeWhere((f) => f.uploadCancelled));
+      }
     }
   }
 
@@ -684,11 +1115,14 @@ class _CreatePgPropertyPanelState extends State<CreatePgPropertyPanel> {
     try {
       final res = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['pdf', 'doc', 'docx', 'jpg', 'jpeg', 'png'],
+        allowedExtensions: PropertyUpload.fileExtensions,
       );
       if (res.isEmpty) return;
       setState(() => _reading = true);
-      final picked = PropertyUpload.withinLimit(await _readAll(res));
+      final picked = await PropertyUpload.checkFiles(
+        await _readAll(res),
+        imagesOnly: false,
+      );
       if (!mounted) return;
       final limited = picked.take(remaining).toList();
       if (picked.length > remaining) {
@@ -704,7 +1138,7 @@ class _CreatePgPropertyPanelState extends State<CreatePgPropertyPanel> {
     if (addedDocs.isNotEmpty && mounted) {
       await PropertyUpload.uploadNow(
         addedDocs,
-        PropertyRepository().uploadPropertyFile,
+        _uploadListingFile,
         () => mounted,
         setState,
         context,
@@ -983,14 +1417,35 @@ class _CreatePgPropertyPanelState extends State<CreatePgPropertyPanel> {
                       onAdd: () async {
                         try {
                           final res = await FilePicker.pickFiles(
-                            type: FileType.image,
+                            type: FileType.custom,
+                            allowedExtensions: PropertyUpload.imageExtensions,
                           );
                           if (res.isEmpty) return;
-                          final ok = PropertyUpload.withinLimit(
+                          final already =
+                              room.photos.length + room.existingPhotoUrls.length;
+                          if (PropertyUpload.maxPhotos - already <= 0) {
+                            AppToast.error('You can add up to 15 photos.');
+                            return;
+                          }
+                          final checked = await PropertyUpload.checkFiles(
                             await _readAll(res),
+                            imagesOnly: true,
+                          );
+                          final ok = PropertyUpload.takePhotoSlots(
+                            checked,
+                            already,
                           );
                           if (ok.isEmpty) return;
                           setD(() => room.photos.addAll(ok));
+                          await PropertyUpload.uploadNow(
+                            ok,
+                            (f) => _uploadRoomFile(room, f),
+                            () => true,
+                            setD,
+                            ctx,
+                          );
+                          setD(() =>
+                              room.photos.removeWhere((f) => f.uploadCancelled));
                         } catch (e) {
                           AppToast.error('$e');
                         }
@@ -1582,6 +2037,11 @@ class _CreatePgPropertyPanelState extends State<CreatePgPropertyPanel> {
       AppToast.error('Please upload at least one property image.');
       return;
     }
+    if (existingImageUrls.isEmpty &&
+        photos.every((f) => (f.uploaded?['id'] ?? '').toString().isEmpty)) {
+      AppToast.error('Please wait until at least one photo finishes uploading.');
+      return;
+    }
 
     if (floors.isEmpty || floors.any((f) => f.rooms.isEmpty)) {
       AppToast.error('Every floor needs at least one room.');
@@ -1608,6 +2068,10 @@ class _CreatePgPropertyPanelState extends State<CreatePgPropertyPanel> {
             'index': rIdx + 1,
             'roomName': r.name,
             'existingImages': r.existingPhotoUrls,
+            'images': [
+              for (final f in r.photos)
+                if (f.uploaded != null) f.uploaded,
+            ],
             'roomType': r.sharingType,
             'rentPerBed': roomRent,
             'totalBeds': r.beds.length,
@@ -1707,6 +2171,7 @@ class _CreatePgPropertyPanelState extends State<CreatePgPropertyPanel> {
     };
     try {
       await widget.onSubmit(data);
+      if (!_isEdit) _dropPgDraft();
       widget.onBack();
     } catch (e) {
       AppToast.error(
@@ -1925,7 +2390,7 @@ class _CreatePgPropertyPanelState extends State<CreatePgPropertyPanel> {
               }
             }),
             coverIndex: coverIndex,
-            onSetCover: (i) => setState(() => coverIndex = i),
+            onSetCover: _setCover,
           ),
           const SizedBox(height: 12),
           const Text(
@@ -2844,9 +3309,22 @@ class _CreatePgPropertyPanelState extends State<CreatePgPropertyPanel> {
             hintText: hint,
             hintStyle:
             const TextStyle(color: Color(0xFF94A3B8), fontSize: 15),
-            prefixText: prefix,
+            prefixText: prefix != null && prefix.startsWith('+') ? null : prefix,
             prefixStyle: const TextStyle(
                 color: _ink, fontWeight: FontWeight.w600, fontSize: 15),
+            prefixIcon: prefix != null && prefix.startsWith('+')
+                ? Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Text(
+                      prefix,
+                      style: const TextStyle(
+                          color: _ink, fontWeight: FontWeight.w600, fontSize: 15),
+                    ),
+                  )
+                : null,
+            prefixIconConstraints: prefix != null && prefix.startsWith('+')
+                ? const BoxConstraints(minWidth: 0, minHeight: 0)
+                : null,
             suffixIcon: suffix,
             isDense: true,
             contentPadding: const EdgeInsets.symmetric(vertical: 10),

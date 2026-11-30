@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:intl/intl.dart';
 import 'package:agremate_admin/core/theme/theme.dart';
 import 'package:agremate_admin/modules/support/controller/support_controller.dart';
 import 'package:agremate_admin/modules/support/model/support_faq.dart';
@@ -123,6 +124,16 @@ class SupportView extends StatelessWidget {
     );
   }
 
+  Widget? _faqSubtitle(SupportFaq faq) {
+    final parts = <String>[];
+    if (faq.category.isNotEmpty) parts.add(faq.category);
+    if (faq.createdDate != null) {
+      parts.add('Created ${DateFormat('d MMM yyyy').format(faq.createdDate!.toLocal())}');
+    }
+    if (parts.isEmpty) return null;
+    return Text(parts.join(' · '), style: AppTheme.caption);
+  }
+
   Widget _faqTile(BuildContext context, SupportController sc, SupportFaq faq) {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -146,9 +157,7 @@ class SupportView extends StatelessWidget {
           iconColor: AppTheme.brandSteelBlue,
           collapsedIconColor: AppTheme.textMuted,
           title: Text(faq.question, style: AppTheme.heading3.copyWith(fontSize: 14)),
-          subtitle: faq.category.isEmpty
-              ? null
-              : Text(faq.category, style: AppTheme.caption),
+          subtitle: _faqSubtitle(faq),
           trailing: sc.isSuperAdmin
               ? Row(
                   mainAxisSize: MainAxisSize.min,
@@ -198,85 +207,10 @@ class SupportView extends StatelessWidget {
   }
 
   void _showFaqDialog(BuildContext context, SupportController sc, {SupportFaq? faq}) {
-    final qController = TextEditingController(text: faq?.question ?? '');
-    final aController = TextEditingController(text: faq?.answer ?? '');
-    final cController = TextEditingController(text: faq?.category ?? '');
-
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        scrollable: true,
-        insetPadding: Responsive.isMobile(ctx)
-            ? const EdgeInsets.symmetric(horizontal: 12, vertical: 24)
-            : const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
-        backgroundColor: AppTheme.bgCard,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(
-          faq == null ? 'Add New FAQ' : 'Edit FAQ',
-          style: const TextStyle(color: AppTheme.textPrimary),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: qController,
-              style: const TextStyle(color: AppTheme.textPrimary),
-              decoration: const InputDecoration(labelText: 'Question'),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: aController,
-              maxLines: 3,
-              style: const TextStyle(color: AppTheme.textPrimary),
-              decoration: const InputDecoration(
-                labelText: 'Answer',
-                alignLabelWithHint: true,
-              ),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: cController,
-              style: const TextStyle(color: AppTheme.textPrimary),
-              decoration: const InputDecoration(
-                labelText: 'Category',
-                hintText: 'Payments, Agreement, Support',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel', style: TextStyle(color: AppTheme.textMuted)),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              final question = qController.text.trim();
-              final answer = aController.text.trim();
-              if (question.isEmpty || answer.isEmpty) return;
-              final ok = faq == null
-                  ? await sc.createFaq(
-                      question: question,
-                      answer: answer,
-                      category: cController.text.trim(),
-                    )
-                  : await sc.updateFaq(
-                      SupportFaq(
-                        id: faq.id,
-                        question: question,
-                        answer: answer,
-                        category: cController.text.trim(),
-                        displayOrder: faq.displayOrder,
-                        isActive: faq.isActive,
-                      ),
-                    );
-              if (ok && ctx.mounted) Navigator.pop(ctx);
-            },
-            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.brandSteelBlue),
-            child: Text(faq == null ? 'Add Question' : 'Save'),
-          ),
-        ],
-      ),
+      barrierColor: Colors.black.withValues(alpha: 0.45),
+      builder: (ctx) => _FaqFormDialog(sc: sc, faq: faq),
     );
   }
 
@@ -302,6 +236,219 @@ class SupportView extends StatelessWidget {
             child: const Text('Delete'),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _FaqFormDialog extends StatefulWidget {
+  const _FaqFormDialog({required this.sc, this.faq});
+
+  final SupportController sc;
+  final SupportFaq? faq;
+
+  @override
+  State<_FaqFormDialog> createState() => _FaqFormDialogState();
+}
+
+class _FaqFormDialogState extends State<_FaqFormDialog> {
+  late final TextEditingController _question;
+  late final TextEditingController _answer;
+  late final TextEditingController _category;
+  String _error = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _question = TextEditingController(text: widget.faq?.question ?? '');
+    _answer = TextEditingController(text: widget.faq?.answer ?? '');
+    _category = TextEditingController(text: widget.faq?.category ?? '');
+  }
+
+  @override
+  void dispose() {
+    _question.dispose();
+    _answer.dispose();
+    _category.dispose();
+    super.dispose();
+  }
+
+  InputDecoration _box(String hint) {
+    const border = OutlineInputBorder(
+      borderRadius: BorderRadius.all(Radius.circular(12)),
+      borderSide: BorderSide(color: AppTheme.border),
+    );
+    return InputDecoration(
+      hintText: hint,
+      filled: true,
+      fillColor: Colors.white,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      border: border,
+      enabledBorder: border,
+      focusedBorder: const OutlineInputBorder(
+        borderRadius: BorderRadius.all(Radius.circular(12)),
+        borderSide: BorderSide(color: AppTheme.brandSteelBlue, width: 1.5),
+      ),
+    );
+  }
+
+  Future<void> _save() async {
+    final question = _question.text.trim();
+    final answer = _answer.text.trim();
+    if (question.isEmpty || answer.isEmpty) {
+      setState(() => _error = 'Enter both the question and the answer.');
+      return;
+    }
+    setState(() => _error = '');
+    final faq = widget.faq;
+    final ok = faq == null
+        ? await widget.sc.createFaq(
+            question: question,
+            answer: answer,
+            category: _category.text.trim(),
+          )
+        : await widget.sc.updateFaq(
+            SupportFaq(
+              id: faq.id,
+              question: question,
+              answer: answer,
+              category: _category.text.trim(),
+              displayOrder: faq.displayOrder,
+              isActive: faq.isActive,
+            ),
+          );
+    if (ok && mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final adding = widget.faq == null;
+    final chips = widget.sc.categories;
+    return Dialog(
+      backgroundColor: Colors.white,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: AppTheme.brandPaleSky,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(Icons.help_outline_rounded, color: AppTheme.brandSteelBlue, size: 20),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      adding ? 'Add question' : 'Edit question',
+                      style: AppTheme.heading3,
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close_rounded, color: AppTheme.textMuted),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Write a short question and the answer tenants will see.',
+                style: TextStyle(fontSize: 13, color: AppTheme.textSecondary),
+              ),
+              const SizedBox(height: 16),
+              const Text('Question', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
+              const SizedBox(height: 6),
+              TextField(
+                controller: _question,
+                style: const TextStyle(fontSize: 14, color: AppTheme.textPrimary),
+                decoration: _box('How do I pay my rent?'),
+              ),
+              const SizedBox(height: 14),
+              const Text('Answer', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
+              const SizedBox(height: 6),
+              TextField(
+                controller: _answer,
+                minLines: 3,
+                maxLines: 5,
+                style: const TextStyle(fontSize: 14, color: AppTheme.textPrimary, height: 1.4),
+                decoration: _box('Write a clear answer'),
+              ),
+              const SizedBox(height: 14),
+              const Text('Category', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
+              const SizedBox(height: 6),
+              TextField(
+                controller: _category,
+                style: const TextStyle(fontSize: 14, color: AppTheme.textPrimary),
+                decoration: _box('Payments, Agreement, Support'),
+              ),
+              if (chips.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: chips.map((name) {
+                    final selected = _category.text.trim().toLowerCase() == name.toLowerCase();
+                    return InkWell(
+                      onTap: () => setState(() => _category.text = name),
+                      borderRadius: BorderRadius.circular(20),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: selected ? AppTheme.brandSteelBlue : AppTheme.brandPaleSky,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          name,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: selected ? Colors.white : AppTheme.brandSteelBlue,
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ],
+              if (_error.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(_error, style: const TextStyle(fontSize: 12, color: AppTheme.brandRed)),
+              ],
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Cancel', style: TextStyle(color: AppTheme.textMuted)),
+                  ),
+                  const SizedBox(width: 8),
+                  ElevatedButton(
+                    onPressed: widget.sc.isSavingFaq.value ? null : _save,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.brandSteelBlue,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                    child: Text(adding ? 'Add question' : 'Save'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

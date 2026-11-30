@@ -2,8 +2,10 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:intl/intl.dart';
 import 'package:agremate_admin/core/theme/theme.dart';
 import 'package:agremate_admin/modules/admin_control/controller/admin_control_controller.dart';
+import 'package:agremate_admin/modules/admin_control/view/components/broadcast_section.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/app_toast.dart';
@@ -29,13 +31,6 @@ class AdminControlView extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(AppStrings.adminControl, style: AppTheme.heading2),
-            const SizedBox(height: 4),
-            Text(
-              AppStrings.adminControlSubtitle,
-              style: AppTheme.caption,
-            ),
-            const SizedBox(height: 28),
             Text(AppStrings.tenantVisibilitySettings, style: AppTheme.heading3),
             const SizedBox(height: 16),
             Obx(() => _SettingCard(
@@ -50,6 +45,8 @@ class AdminControlView extends StatelessWidget {
             Text('Article', style: AppTheme.heading3),
             const SizedBox(height: 16),
             const _ArticleCard(),
+            const SizedBox(height: 28),
+            const BroadcastSection(),
           ],
         ),
       ),
@@ -78,89 +75,364 @@ class _ArticleCard extends StatelessWidget {
         ],
       ),
       padding: EdgeInsets.all(phone ? 16 : 24),
-      child: Row(
-        children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: AppTheme.brandPaleSky,
-              borderRadius: BorderRadius.circular(14),
+      child: phone
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    _articleIcon(),
+                    const SizedBox(width: 12),
+                    Expanded(child: _articleText()),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    _addButton(context),
+                    _permissionButton(context),
+                    _accessButton(context),
+                  ],
+                ),
+              ],
+            )
+          : Row(
+              children: [
+                _articleIcon(),
+                const SizedBox(width: 20),
+                Expanded(child: _articleText()),
+                const SizedBox(width: 16),
+                _addButton(context),
+                const SizedBox(width: 10),
+                _permissionButton(context),
+                const SizedBox(width: 10),
+                _accessButton(context),
+              ],
             ),
-            child: const Icon(Icons.article_outlined,
-                color: AppTheme.brandSteelBlue, size: 24),
+    );
+  }
+
+  Widget _articleIcon() {
+    return Container(
+      width: 48,
+      height: 48,
+      decoration: BoxDecoration(
+        color: AppTheme.brandPaleSky,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: const Icon(Icons.article_outlined,
+          color: AppTheme.brandSteelBlue, size: 24),
+    );
+  }
+
+  Widget _articleText() {
+    return const Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Article',
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: AppTheme.textPrimary,
           ),
-          SizedBox(width: phone ? 12 : 20),
-          const Expanded(
+        ),
+        SizedBox(height: 6),
+        Text(
+          'Add an article or manage who can access it.',
+          style: TextStyle(
+            fontSize: 13,
+            height: 1.5,
+            color: AppTheme.textMuted,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _addButton(BuildContext context) {
+    return SizedBox(
+      height: 44,
+      child: FilledButton.icon(
+        onPressed: () => showDialog(
+          context: context,
+          builder: (_) => const _CreateArticleDialog(),
+        ),
+        icon: const Icon(Icons.add_rounded, size: 20),
+        label: const Text('Add'),
+        style: FilledButton.styleFrom(
+          backgroundColor: AppTheme.brandSteelBlue,
+          foregroundColor: AppTheme.brandWhite,
+          elevation: 0,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          textStyle: const TextStyle(
+            fontWeight: FontWeight.w600,
+            fontSize: 14,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _permissionButton(BuildContext context) {
+    return SizedBox(
+      height: 44,
+      child: OutlinedButton.icon(
+        onPressed: () => showDialog(
+          context: context,
+          builder: (_) => const _PermissionDialog(),
+        ),
+        icon: const Icon(Icons.admin_panel_settings_outlined, size: 18),
+        label: const Text('Permission'),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: AppTheme.brandSteelBlue,
+          side: const BorderSide(color: AppTheme.brandSteelBlue),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          textStyle: const TextStyle(
+            fontWeight: FontWeight.w600,
+            fontSize: 14,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _accessButton(BuildContext context) {
+    return SizedBox(
+      height: 44,
+      child: OutlinedButton.icon(
+        onPressed: () {
+          Get.find<AdminControlController>().loadArticleAccessUsers(force: true);
+          showDialog(
+            context: context,
+            builder: (_) => const _ArticleAccessDialog(),
+          );
+        },
+        icon: const Icon(Icons.people_outline_rounded, size: 18),
+        label: const Text('Access'),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: AppTheme.brandSteelBlue,
+          side: const BorderSide(color: AppTheme.brandSteelBlue),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          textStyle: const TextStyle(
+            fontWeight: FontWeight.w600,
+            fontSize: 14,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ArticleAccessDialog extends StatelessWidget {
+  const _ArticleAccessDialog();
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = Get.find<AdminControlController>();
+    return Dialog(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560, maxHeight: 640),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 12, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: AppTheme.brandPaleSky,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(
+                      Icons.people_outline_rounded,
+                      color: AppTheme.brandSteelBlue,
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Article access',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Users who have been granted article permissions.',
+                          style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close_rounded, color: AppTheme.textSecondary),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Flexible(
+                child: Obx(() {
+                  final users = controller.articleAccessUsers;
+                  if (controller.isArticleAccessLoading.value) {
+                    return const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 28),
+                      child: Center(
+                        child: SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: AppTheme.brandSteelBlue,
+                          ),
+                        ),
+                      ),
+                    );
+                  }
+                  if (users.isEmpty) {
+                    return const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 28),
+                      child: Center(
+                        child: Text(
+                          'No records found.',
+                          style: TextStyle(fontSize: 13, color: AppTheme.textMuted),
+                        ),
+                      ),
+                    );
+                  }
+                  return ListView(
+                    shrinkWrap: true,
+                    children: users
+                        .map((user) => _ArticleAccessRow(user: user))
+                        .toList(),
+                  );
+                }),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ArticleAccessRow extends StatelessWidget {
+  final Map<String, dynamic> user;
+  const _ArticleAccessRow({required this.user});
+
+  @override
+  Widget build(BuildContext context) {
+    final name = (user['fullName'] ?? '').toString();
+    final phone = (user['phoneNumber'] ?? '').toString();
+    final email = (user['email'] ?? '').toString();
+    final role = (user['role'] ?? '').toString();
+    final access = (user['accessType'] ?? '').toString();
+    final activated = DateTime.tryParse((user['activatedAt'] ?? '').toString());
+    final activatedText = activated == null
+        ? ''
+        : DateFormat('d MMM yyyy').format(activated.toLocal());
+    final isAdmin = user['isSuperAdmin'] == true || access == 'SuperAdmin';
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: AppTheme.bgCard,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.borderLight),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Article',
-                  style: TextStyle(
-                    fontSize: 16,
+                  name.isEmpty ? 'User' : name,
+                  style: const TextStyle(
+                    fontSize: 15,
                     fontWeight: FontWeight.w700,
                     color: AppTheme.textPrimary,
                   ),
                 ),
-                SizedBox(height: 6),
-                Text(
-                  'Add an article or manage who can access it.',
-                  style: TextStyle(
-                    fontSize: 13,
-                    height: 1.5,
-                    color: AppTheme.textMuted,
+                if (role.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Role: $role',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.textSecondary,
+                    ),
                   ),
-                ),
+                ],
+                if (phone.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    'Phone: $phone',
+                    style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                  ),
+                ],
+                if (email.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    'Email: $email',
+                    style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                  ),
+                ],
+                if (activatedText.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    'Activated: $activatedText',
+                    style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                  ),
+                ],
               ],
             ),
           ),
-          SizedBox(width: phone ? 8 : 16),
-          SizedBox(
-            height: 44,
-            child: FilledButton.icon(
-              onPressed: () => showDialog(
-                context: context,
-                builder: (_) => const _CreateArticleDialog(),
-              ),
-              icon: const Icon(Icons.add_rounded, size: 20),
-              label: const Text('Add'),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppTheme.brandSteelBlue,
-                foregroundColor: AppTheme.brandWhite,
-                elevation: 0,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                textStyle: const TextStyle(
-                  fontWeight: FontWeight.w600,
-                  fontSize: 14,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
+          const SizedBox(width: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: isAdmin ? AppTheme.brandPaleSky : AppTheme.brandWhite,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: isAdmin ? AppTheme.brandSteelBlue : AppTheme.brandBlueGrey,
               ),
             ),
-          ),
-          const SizedBox(width: 10),
-          SizedBox(
-            height: 44,
-            child: OutlinedButton.icon(
-              onPressed: () => showDialog(
-                context: context,
-                builder: (_) => const _PermissionDialog(),
-              ),
-              icon: const Icon(Icons.admin_panel_settings_outlined, size: 18),
-              label: const Text('Permission'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppTheme.brandSteelBlue,
-                side: const BorderSide(color: AppTheme.brandSteelBlue),
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                textStyle: const TextStyle(
-                  fontWeight: FontWeight.w600,
-                  fontSize: 14,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
+            child: Text(
+              access.isEmpty ? 'Granted' : access,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: isAdmin ? AppTheme.brandSteelBlue : AppTheme.tenantText,
               ),
             ),
           ),

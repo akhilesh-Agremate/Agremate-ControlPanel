@@ -79,7 +79,15 @@ class AppToast {
         onAction: onAction,
       );
 
-  static void error(String message) => show(message, type: ToastType.error);
+  static void error(String message) {
+    var text = message.replaceFirst(RegExp(r'^Exception:\s*'), '').trim();
+    final lower = text.toLowerCase();
+    if (lower.contains('status code of 500') ||
+        lower.contains('internal server error')) {
+      text = 'Something went wrong. Please try again later.';
+    }
+    show(text, type: ToastType.error);
+  }
 
   static void warning(String message) =>
       show(message, type: ToastType.warning);

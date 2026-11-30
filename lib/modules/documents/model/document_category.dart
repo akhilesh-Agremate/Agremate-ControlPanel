@@ -21,19 +21,17 @@ class DocumentCategory {
     );
   }
 
-  static const _allowedKeys = {
-    'PropertyDocuments',
-    'PropertyImages',
-    'UserDocuments',
+  static const _hiddenInDropdown = {
+    'TempPropertyUploads',
+    'CashInHand',
+    'SocietyImage',
   };
 
-  static const _propertyScopedKeys = {
-    'PropertyDocuments',
-    'PropertyImages',
-  };
-
-  bool get isSelectable => _allowedKeys.contains(key);
-  bool get needsProperty => _propertyScopedKeys.contains(key);
+  bool get isSelectable => !_hiddenInDropdown.contains(key);
+  bool get needsProperty =>
+      key == 'PropertyImages' ||
+      key == 'PropertyDocuments' ||
+      key == 'PGRoomImages';
 
   @override
   bool operator ==(Object other) =>
