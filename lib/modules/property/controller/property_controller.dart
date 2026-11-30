@@ -29,6 +29,7 @@ class PropertyController extends GetxController {
   final properties = <PropertyModel>[].obs;
   final filteredProperties = <PropertyModel>[].obs;
   final selectedCategoryFilter = PropertyCategoryFilter.all.obs;
+  final selectedStatus = ''.obs;
   final currentPage = 1.obs;
   final searchQuery = ''.obs;
   final isLoading = true.obs;
@@ -166,23 +167,112 @@ class PropertyController extends GetxController {
     _applyFilters();
   }
 
-  void _applyFilters({bool resetPage = true}) {
-    var result = properties.toList();
+  void setStatusFilter(String status) {
+    selectedStatus.value = status;
+    _applyFilters();
+  }
 
+  List<PropertyModel> _categoryProperties() {
+    final result = properties.toList();
     if (selectedCategoryFilter.value == PropertyCategoryFilter.pg) {
-      result = result.where((p) => p.isPg).toList();
-    } else if (selectedCategoryFilter.value ==
-        PropertyCategoryFilter.individual) {
-      result = result.where((p) => p.isIndividual).toList();
+      return result.where((p) => p.isPg).toList();
+    }
+    if (selectedCategoryFilter.value == PropertyCategoryFilter.individual) {
+      return result.where((p) => p.isIndividual).toList();
+    }
+    return result;
+  }
+
+  List<MapEntry<String, int>> get statusCounts {
+    final counts = <String, int>{};
+    var deleted = 0;
+    for (final p in _categoryProperties()) {
+      if (p.isDeleted) {
+        deleted++;
+        continue;
+      }
+      final name = p.statusLabel.trim();
+      if (name.isEmpty) continue;
+      counts[name] = (counts[name] ?? 0) + 1;
+    }
+    final items = counts.entries.toList();
+    if (deleted > 0) items.add(MapEntry('Deleted', deleted));
+    return items;
+  }
+
+  void _applyFilters({bool resetPage = true}) {
+    var result = _categoryProperties();
+
+    final status = selectedStatus.value.trim();
+    if (status.isNotEmpty) {
+      if (status.toLowerCase() == 'deleted') {
+        result = result.where((p) => p.isDeleted).toList();
+      } else {
+        result = result
+            .where(
+              (p) =>
+                  !p.isDeleted &&
+                  p.statusLabel.toLowerCase() == status.toLowerCase(),
+            )
+            .toList();
+      }
     }
 
     final query = searchQuery.value.trim().toLowerCase();
     if (query.isNotEmpty) {
+      final landlordIds = <String>{};
+      final landlordPropertyIds = <String>{};
+      for (final l in landlords) {
+        if (!l.name.toLowerCase().contains(query)) continue;
+        if (l.id.isNotEmpty) landlordIds.add(l.id.toLowerCase());
+        for (final lp in l.properties) {
+          if (lp.id.isNotEmpty) landlordPropertyIds.add(lp.id);
+        }
+      }
+      final tenantIds = <String>{};
+      final tenantPropertyIds = <String>{};
+      for (final t in tenants) {
+        if (!t.name.toLowerCase().contains(query)) continue;
+        if (t.id.isNotEmpty) tenantIds.add(t.id.toLowerCase());
+        if (t.propertyId.isNotEmpty) tenantPropertyIds.add(t.propertyId);
+      }
       result = result.where((p) {
+        final place = p.rawJson['placeDetails'];
+        final location = place is Map
+            ? (place['address'] ?? place['city'] ?? '').toString()
+            : '';
+        var tenantLinked = tenantPropertyIds.contains(p.id);
+        if (!tenantLinked) {
+          for (final id in p.tenantIds) {
+            if (tenantIds.contains(id.toLowerCase())) {
+              tenantLinked = true;
+              break;
+            }
+          }
+        }
+        var rawTenant = false;
+        final rawTenants = p.rawJson['tenants'];
+        if (rawTenants is List) {
+          for (final t in rawTenants) {
+            if (t is Map) {
+              final n = (t['name'] ?? t['fullName'] ?? '').toString().toLowerCase();
+              if (n.contains(query)) {
+                rawTenant = true;
+                break;
+              }
+            }
+          }
+        }
         return p.name.toLowerCase().contains(query) ||
+            p.address.address.toLowerCase().contains(query) ||
+            p.city.toLowerCase().contains(query) ||
+            location.toLowerCase().contains(query) ||
             p.landlordName.toLowerCase().contains(query) ||
+            landlordIds.contains(p.landlordId.toLowerCase()) ||
+            landlordPropertyIds.contains(p.id) ||
             (p.primaryTenantName?.toLowerCase().contains(query) ?? false) ||
-            p.address.address.toLowerCase().contains(query);
+            tenantLinked ||
+            rawTenant;
       }).toList();
     }
 

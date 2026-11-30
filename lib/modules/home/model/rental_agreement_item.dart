@@ -1,5 +1,6 @@
 class RentalAgreementItem {
   final String id;
+  final String propertyId;
   final String agreementType;
   final String propertyName;
   final String propertyAddress;
@@ -15,6 +16,7 @@ class RentalAgreementItem {
 
   RentalAgreementItem({
     required this.id,
+    required this.propertyId,
     required this.agreementType,
     required this.propertyName,
     required this.propertyAddress,
@@ -37,6 +39,11 @@ class RentalAgreementItem {
   factory RentalAgreementItem.fromJson(Map<String, dynamic> json) {
     return RentalAgreementItem(
       id: (json['id'] ?? '').toString(),
+      propertyId: _clean(
+        json['propertyId'] ??
+            json['PropertyId'] ??
+            (json['property'] is Map ? json['property']['id'] : ''),
+      ),
       agreementType: _clean(json['agreementType']),
       propertyName: _clean(json['propertyName']),
       propertyAddress: _clean(json['propertyAddress']),

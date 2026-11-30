@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:html' as html;
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -7,6 +8,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:agremate_admin/core/services/config_service.dart';
 import 'package:agremate_admin/core/utils/responsive.dart';
+import 'package:agremate_admin/core/widgets/app_toast.dart';
 import '../../../../core/theme/app_colors.dart';
 
 class PickedLocation {
@@ -24,6 +26,36 @@ class PickedLocation {
       });
 }
 
+void _pickerPlaceClicks(bool allow) {
+  if (!kIsWeb) return;
+  final js = allow
+      ? '''
+(function () {
+  if (window.__agremateMap && window.google && google.maps) {
+    google.maps.Map = window.__agremateMap;
+  }
+})();
+'''
+      : '''
+(function () {
+  if (!window.google || !google.maps || !google.maps.Map) return;
+  if (!window.__agremateMap) window.__agremateMap = google.maps.Map;
+  if (google.maps.Map !== window.__agremateMap) return;
+  var Orig = window.__agremateMap;
+  function PickerMap(el, opts) {
+    opts = opts || {};
+    opts.clickableIcons = false;
+    return new Orig(el, opts);
+  }
+  PickerMap.prototype = Orig.prototype;
+  google.maps.Map = PickerMap;
+})();
+''';
+  final script = html.ScriptElement()..text = js;
+  html.document.head?.append(script);
+  script.remove();
+}
+
 String cleanAddress(String raw) {
   var s = raw.trim();
   s = s.replaceFirst(RegExp(r'^[A-Z0-9]{4,8}\+[A-Z0-9]{2,}\s*,?\s*'), '');
@@ -33,6 +65,103 @@ String cleanAddress(String raw) {
     s = parts.sublist(1).join(',').trim();
   }
   return s.isEmpty ? raw.trim() : s;
+}
+
+Future<PickedLocation?> fetchCurrentAddress() async {
+  try {
+    final pos = await Geolocator.getCurrentPosition(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.high,
+        timeLimit: Duration(seconds: 30),
+      ),
+    );
+    final key = await ConfigService.googleMapsKey();
+    final r = await Dio().get(
+      'https://maps.googleapis.com/maps/api/geocode/json',
+      queryParameters: {
+        'latlng': '${pos.latitude},${pos.longitude}',
+        'key': key,
+      },
+    );
+    final results = r.data['results'] as List?;
+    if (r.data['status'] != 'OK' || results == null || results.isEmpty) {
+      return null;
+    }
+    final first = results.first as Map;
+    final address = cleanAddress((first['formatted_address'] ?? '').toString());
+    var city = '';
+    var pin = '';
+    final comps = first['address_components'] as List? ?? [];
+    for (final c in comps) {
+      if (c is! Map) continue;
+      final types = (c['types'] as List? ?? []).map((e) => e.toString()).toList();
+      final name = (c['long_name'] ?? '').toString();
+      if (types.contains('postal_code')) pin = name;
+      if (city.isEmpty &&
+          (types.contains('locality') ||
+              types.contains('administrative_area_level_3') ||
+              types.contains('sublocality') ||
+              types.contains('sublocality_level_1'))) {
+        city = name;
+      }
+    }
+    if (pin.isEmpty) {
+      final m = RegExp(r'\b(\d{6})\b').firstMatch(address);
+      if (m != null) pin = m.group(1)!;
+    }
+    return PickedLocation(
+      address,
+      pos.latitude,
+      pos.longitude,
+      city: city,
+      pincode: pin,
+    );
+  } on PermissionDeniedException {
+    _showLocationOff();
+    return null;
+  } on LocationServiceDisabledException {
+    _showLocationOff();
+    return null;
+  } catch (e) {
+    debugPrint('Current address failed: $e');
+    final text = e.toString().toLowerCase();
+    if (text.contains('permission') ||
+        text.contains('denied') ||
+        text.contains('location service')) {
+      _showLocationOff();
+    }
+    return null;
+  }
+}
+
+Future<PickedLocation?> addressFromCoordinates(double lat, double lng) async {
+  try {
+    final key = await ConfigService.googleMapsKey();
+    final r = await Dio().get(
+      'https://maps.googleapis.com/maps/api/geocode/json',
+      queryParameters: {
+        'latlng': '$lat,$lng',
+        'key': key,
+      },
+    );
+    final results = r.data['results'] as List?;
+    if (r.data['status'] != 'OK' || results == null || results.isEmpty) {
+      return null;
+    }
+    final address =
+        cleanAddress((results.first['formatted_address'] ?? '').toString());
+    if (address.isEmpty) return null;
+    return PickedLocation(address, lat, lng);
+  } catch (e) {
+    debugPrint('Address from coordinates failed: $e');
+    return null;
+  }
+}
+
+void _showLocationOff() {
+  AppToast.warning(
+    'Location is turned off. Please enable location access in your device and browser settings to continue.',
+  );
 }
 
 Future<PickedLocation?> showMapPicker(BuildContext context,
@@ -87,11 +216,17 @@ class _MapPickerState extends State<_MapPicker> {
   @override
   void initState() {
     super.initState();
-    if (widget.initial != null) _reverse(_pos);
+    _pickerPlaceClicks(false);
+    if (widget.initial != null) {
+      _reverse(_pos);
+    } else {
+      _useCurrentLocation(silent: true);
+    }
   }
 
   @override
   void dispose() {
+    _pickerPlaceClicks(true);
     try {
       _map = null;
     } catch (_) {}
@@ -172,6 +307,14 @@ class _MapPickerState extends State<_MapPicker> {
     }
   }
 
+  Future<void> _moveTo(LatLng p) async {
+    final map = _map;
+    if (map == null) return;
+    try {
+      await map.animateCamera(CameraUpdate.newLatLngZoom(p, 17));
+    } catch (_) {}
+  }
+
   Future<void> _useCurrentLocation({bool silent = false}) async {
     setState(() {
       _loading = true;
@@ -179,23 +322,10 @@ class _MapPickerState extends State<_MapPicker> {
       _geoIssue = null;
     });
     try {
-      if (!await Geolocator.isLocationServiceEnabled()) {
-        _failLocation(_GeoIssue.blocked);
-        return;
-      }
-      var perm = await Geolocator.checkPermission();
-      if (perm == LocationPermission.denied) {
-        perm = await Geolocator.requestPermission();
-      }
-      if (perm == LocationPermission.denied ||
-          perm == LocationPermission.deniedForever) {
-        _failLocation(_GeoIssue.blocked);
-        return;
-      }
       final pos = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 10),
+          timeLimit: Duration(seconds: 30),
         ),
       );
       if (!mounted) return;
@@ -204,13 +334,20 @@ class _MapPickerState extends State<_MapPicker> {
         _pos = p;
         _hasPick = true;
       });
-      _map?.animateCamera(CameraUpdate.newLatLngZoom(p, 17));
+      await _moveTo(p);
       await _reverse(p);
+    } on PermissionDeniedException {
+      _failLocation(_GeoIssue.blocked);
     } on TimeoutException {
       _failLocation(_GeoIssue.timeout);
     } catch (e) {
       debugPrint('Current location error: $e');
       if (!mounted) return;
+      final text = e.toString().toLowerCase();
+      if (text.contains('permission') || text.contains('denied')) {
+        _failLocation(_GeoIssue.blocked);
+        return;
+      }
       setState(() {
         _loading = false;
         if (!silent) _error = 'Could not get current location.';
@@ -474,7 +611,7 @@ class _MapPickerState extends State<_MapPicker> {
             initialCameraPosition: CameraPosition(target: _pos, zoom: 15),
             onMapCreated: (c) {
               _map = c;
-              if (widget.initial == null) _useCurrentLocation(silent: true);
+              if (_hasPick) _moveTo(_pos);
             },
             onTap: _onTap,
             gestureRecognizers: <Factory<OneSequenceGestureRecognizer>>{
@@ -609,6 +746,8 @@ class _MapPickerState extends State<_MapPicker> {
                     ? _error!
                     : hasAddress
                     ? _address
+                    : _loading
+                    ? 'Finding your location...'
                     : 'Tap on the map to pick a location',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,

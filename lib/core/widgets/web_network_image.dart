@@ -8,6 +8,8 @@ class WebNetworkImage extends StatelessWidget {
   final BoxFit fit;
   final WidgetBuilder? loadingWidget;
   final WidgetBuilder? errorWidget;
+  final VoidCallback? onTap;
+  final String viewIdSuffix;
 
   const WebNetworkImage({
     super.key,
@@ -15,12 +17,14 @@ class WebNetworkImage extends StatelessWidget {
     this.fit = BoxFit.cover,
     this.loadingWidget,
     this.errorWidget,
+    this.onTap,
+    this.viewIdSuffix = '',
   });
 
   @override
   Widget build(BuildContext context) {
     if (!kIsWeb) {
-      return Image.network(
+      final image = Image.network(
         url,
         fit: fit,
         loadingBuilder: (context, child, loadingProgress) {
@@ -33,20 +37,107 @@ class WebNetworkImage extends StatelessWidget {
               const Center(child: Icon(Icons.broken_image));
         },
       );
+      if (onTap == null) return image;
+      return GestureDetector(onTap: onTap, child: image);
     }
 
-    final String viewId = 'web-image-${url.hashCode}';
-    ui_web.platformViewRegistry.registerViewFactory(viewId, (int viewId) {
-      final html.ImageElement img = html.ImageElement()
-        ..src = url
-        ..style.width = '100%'
-        ..style.height = '100%'
-        ..style.objectFit = fit == BoxFit.contain ? 'contain' : 'cover';
-      return img;
-    });
+    final String viewId =
+        'web-image-${url.hashCode}-$viewIdSuffix${onTap == null ? '' : '-tap'}';
+    try {
+      ui_web.platformViewRegistry.registerViewFactory(viewId, (int viewId) {
+        final box = html.DivElement()
+          ..style.width = '100%'
+          ..style.height = '100%'
+          ..style.cursor = onTap == null ? 'default' : 'pointer';
+        final img = html.ImageElement()
+          ..src = url
+          ..style.width = '100%'
+          ..style.height = '100%'
+          ..style.objectFit = fit == BoxFit.contain ? 'contain' : 'cover'
+          ..style.pointerEvents = 'none';
+        box.append(img);
+        if (onTap != null) {
+          box.onClick.listen((event) {
+            event.preventDefault();
+            event.stopPropagation();
+            onTap!();
+          });
+        }
+        return box;
+      });
+    } catch (_) {}
 
-    return HtmlElementView(viewType: viewId);
+    final view = HtmlElementView(viewType: viewId);
+    if (onTap == null) return view;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: view,
+      ),
+    );
   }
+}
+
+void showWebImagePreview(String url) {
+  final overlay = html.DivElement()
+    ..style.position = 'fixed'
+    ..style.left = '0'
+    ..style.top = '0'
+    ..style.width = '100%'
+    ..style.height = '100%'
+    ..style.boxSizing = 'border-box'
+    ..style.padding = '24px'
+    ..style.backgroundColor = 'rgba(15, 23, 42, 0.45)'
+    ..style.zIndex = '2147483647'
+    ..style.display = 'flex'
+    ..style.alignItems = 'center'
+    ..style.justifyContent = 'center';
+  final frame = html.DivElement()
+    ..style.position = 'relative'
+    ..style.display = 'inline-block'
+    ..style.maxWidth = '100%'
+    ..style.backgroundColor = '#ffffff'
+    ..style.borderRadius = '12px'
+    ..style.padding = '8px'
+    ..style.boxShadow = '0 8px 28px rgba(0,0,0,0.18)';
+  final img = html.ImageElement()
+    ..src = url
+    ..style.display = 'block'
+    ..style.maxWidth = '86vw'
+    ..style.maxHeight = '80vh'
+    ..style.width = 'auto'
+    ..style.height = 'auto'
+    ..style.objectFit = 'contain'
+    ..style.borderRadius = '8px';
+  final close = html.ButtonElement()
+    ..text = '×'
+    ..style.position = 'absolute'
+    ..style.top = '14px'
+    ..style.right = '14px'
+    ..style.width = '32px'
+    ..style.height = '32px'
+    ..style.padding = '0'
+    ..style.border = 'none'
+    ..style.borderRadius = '50%'
+    ..style.backgroundColor = 'rgba(0,0,0,0.7)'
+    ..style.color = '#ffffff'
+    ..style.fontSize = '22px'
+    ..style.lineHeight = '30px'
+    ..style.cursor = 'pointer';
+  void remove() => overlay.remove();
+  close.onClick.listen((event) {
+    event.stopPropagation();
+    remove();
+  });
+  overlay.onClick.listen((event) {
+    if (event.target == overlay) remove();
+  });
+  frame.append(img);
+  frame.append(close);
+  overlay.append(frame);
+  html.document.body?.append(overlay);
 }
 
 Future<void> downloadFileWeb(String url, String filename) async {

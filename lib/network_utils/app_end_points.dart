@@ -34,6 +34,9 @@ class AppEndpoints {
   static const userForgotPassword = "/User/forgot-password";
   static const amenitiesList = "/Amenities/amenities";
   static const uploadDoc = "/Document/UploadFiles";
+  static const mediaUploadInit = "/MediaUpload/init";
+  static const mediaUploadComplete = "/MediaUpload/complete";
+  static const mediaUploadStatus = "/MediaUpload/status";
   static const uploadDocumentFiles = "/document/upload-files";
   static const updateProfile = "/User/";
   static const getMyPropertyList = "/Property/list-by-user";
@@ -72,6 +75,9 @@ class AppEndpoints {
       '/Document/get-property-document-by-propertyId';
   static const String createArticle = '/Article/create';
   static const String articleGrantAccess = '/Article/grant-access';
+  static const String articleAccessUsers = '/Article/access-users';
+  static const String broadcast = '/broadcast';
+  static String broadcastById(String id) => '/broadcast/$id';
   static const String supportFaqs = '/SupportFAQs';
   static const String supportTickets = '/support-tickets';
   static const String supportTicketsMy = '/support-tickets/my';

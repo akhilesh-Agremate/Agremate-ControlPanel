@@ -78,21 +78,11 @@ class _PgPropertyDetailViewState extends State<PgPropertyDetailView> {
         );
       }
 
-      Widget statusBadge;
-      final statusStr = (pg?.status ?? widget.property.statusLabel).toLowerCase();
-      if (statusStr.contains('rented')) {
-        statusBadge = StatusBadge.rented();
-      } else if (statusStr.contains('avail') || statusStr.contains('vacant')) {
-        statusBadge = StatusBadge.available();
-      } else if (statusStr.contains('booked')) {
-        statusBadge = StatusBadge.booked();
-      } else if (statusStr.contains('request')) {
-        statusBadge = StatusBadge.requested();
-      } else if (statusStr.contains('maint')) {
-        statusBadge = StatusBadge.maintenance();
-      } else {
-        statusBadge = StatusBadge.available();
-      }
+      final statusBadge = StatusBadge.forProperty(
+        pg?.status != null && pg!.status.trim().isNotEmpty
+            ? PropertyModel.parseStatus(pg.status)
+            : widget.property.status,
+      );
 
       return Stack(
         children: [

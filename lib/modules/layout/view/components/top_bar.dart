@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:get/get.dart';
 import 'package:agremate_admin/core/theme/theme.dart';
 import 'package:agremate_admin/modules/layout/controller/navigation_controller.dart';
@@ -22,6 +21,8 @@ class _TopBarState extends State<TopBar> {
   final LayerLink _layerLink = LayerLink();
   final GlobalKey _searchKey = GlobalKey();
   OverlayEntry? _overlayEntry;
+  Rect? _dropdownRect;
+  bool _listening = false;
   Worker? _resultsWorker;
   Worker? _propertyWorker;
   Worker? _pageWorker;
@@ -42,36 +43,22 @@ class _TopBarState extends State<TopBar> {
         var left = 16.0;
         var top = 56.0;
         var width = overlayWidth;
-        var passBelow = 64.0;
         if (box != null && box.hasSize) {
           final origin = box.localToGlobal(Offset.zero);
           left = origin.dx;
           top = origin.dy + box.size.height + 6;
           width = box.size.width;
-          passBelow = origin.dy + box.size.height;
         }
 
         return Stack(
           children: [
-            Positioned.fill(
-              child: _OutsideTap(
-                passThrough: _tapInsideSearch,
-                passBelow: passBelow,
-                onOutside: () {
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    _hideOverlay();
-                    nav.searchQuery.value = '';
-                    nav.searchResults.clear();
-                    FocusManager.instance.primaryFocus?.unfocus();
-                  });
-                },
-              ),
-            ),
             Positioned(
           left: left,
           top: top,
           width: width,
-          child: Material(
+          child: _DropdownBox(
+            onRect: (rect) => _dropdownRect = rect,
+            child: Material(
               elevation: 8,
               borderRadius: BorderRadius.circular(12),
               color: AppTheme.bgDark,
@@ -87,6 +74,7 @@ class _TopBarState extends State<TopBar> {
 
                   return ListView.separated(
                     padding: const EdgeInsets.symmetric(vertical: 8),
+                    primary: false,
                     shrinkWrap: true,
                     itemCount: nav.searchResults.length,
                     separatorBuilder: (context, index) => const Divider(color: AppTheme.border, height: 1),
@@ -160,6 +148,7 @@ class _TopBarState extends State<TopBar> {
               ),
             ),
           ),
+          ),
           ],
         );
       },
@@ -171,6 +160,33 @@ class _TopBarState extends State<TopBar> {
       return;
     }
     overlay.insert(_overlayEntry!);
+    _listenOutside();
+  }
+
+  void _listenOutside() {
+    if (_listening) return;
+    _listening = true;
+    WidgetsBinding.instance.pointerRouter.addGlobalRoute(_onPointerDown);
+  }
+
+  void _stopOutside() {
+    if (!_listening) return;
+    _listening = false;
+    WidgetsBinding.instance.pointerRouter.removeGlobalRoute(_onPointerDown);
+  }
+
+  bool _hitSearch(Offset global) {
+    final box = _searchKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return false;
+    return (box.localToGlobal(Offset.zero) & box.size).contains(global);
+  }
+
+  void _onPointerDown(PointerEvent event) {
+    if (event is! PointerDownEvent || _overlayEntry == null) return;
+    if (_hitSearch(event.position)) return;
+    final rect = _dropdownRect;
+    if (rect != null && rect.contains(event.position)) return;
+    _hideOverlay();
   }
 
   void _openSearchResults() {
@@ -206,14 +222,9 @@ class _TopBarState extends State<TopBar> {
     if (property != null) dc.openPropertyDocuments(property);
   }
 
-  bool _tapInsideSearch(Offset global) {
-    final box = _searchKey.currentContext?.findRenderObject() as RenderBox?;
-    if (box == null || !box.hasSize) return false;
-    final rect = box.localToGlobal(Offset.zero) & box.size;
-    return rect.contains(global);
-  }
-
   void _hideOverlay() {
+    _stopOutside();
+    _dropdownRect = null;
     final entry = _overlayEntry;
     if (entry == null) return;
     _overlayEntry = null;
@@ -251,6 +262,7 @@ class _TopBarState extends State<TopBar> {
     _resultsWorker?.dispose();
     _propertyWorker?.dispose();
     _pageWorker?.dispose();
+    _stopOutside();
     _hideOverlay();
     super.dispose();
   }
@@ -270,7 +282,7 @@ class _TopBarState extends State<TopBar> {
         if (title == 'User') title = 'User Management';
         if (title == 'My Account') title = 'My Account';
       } catch (e) {
-        title = 'Agremate Admin';
+        title = index == 9 ? 'Admin Control' : 'Agremate Admin';
       }
 
       final Widget menuButton = Builder(
@@ -379,14 +391,19 @@ class _TopBarState extends State<TopBar> {
         child: Row(
           children: [
             if (screenWidth < 800) menuButton,
-            Text(title, style: AppTheme.heading2),
-            const Spacer(),
-
+            Expanded(
+              child: Text(
+                title,
+                style: AppTheme.heading2,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 12),
             if (showCreateDoc) ...[
               createDocButton,
               const SizedBox(width: 12),
             ],
-
             if (showSearch)
               ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: screenWidth * 0.4),
@@ -401,48 +418,25 @@ class _TopBarState extends State<TopBar> {
   }
 }
 
-class _OutsideTap extends SingleChildRenderObjectWidget {
-  final bool Function(Offset global) passThrough;
-  final double passBelow;
-  final VoidCallback onOutside;
+class _DropdownBox extends StatefulWidget {
+  final Widget child;
+  final ValueChanged<Rect> onRect;
 
-  const _OutsideTap({
-    required this.passThrough,
-    required this.passBelow,
-    required this.onOutside,
-  }) : super(child: const SizedBox.expand());
+  const _DropdownBox({required this.child, required this.onRect});
 
   @override
-  RenderObject createRenderObject(BuildContext context) {
-    return _RenderOutsideTap(passThrough, passBelow, onOutside);
-  }
-
-  @override
-  void updateRenderObject(BuildContext context, _RenderOutsideTap renderObject) {
-    renderObject
-      ..passThrough = passThrough
-      ..passBelow = passBelow
-      ..onOutside = onOutside;
-  }
+  State<_DropdownBox> createState() => _DropdownBoxState();
 }
 
-class _RenderOutsideTap extends RenderProxyBox {
-  bool Function(Offset global) passThrough;
-  double passBelow;
-  VoidCallback onOutside;
-
-  _RenderOutsideTap(this.passThrough, this.passBelow, this.onOutside);
-
+class _DropdownBoxState extends State<_DropdownBox> {
   @override
-  bool hitTest(BoxHitTestResult result, {required Offset position}) {
-    final global = localToGlobal(position);
-    if (passThrough(global) || global.dy > passBelow) return false;
-    result.add(BoxHitTestEntry(this, position));
-    return true;
-  }
-
-  @override
-  void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
-    if (event is PointerDownEvent) onOutside();
+  Widget build(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final box = context.findRenderObject() as RenderBox?;
+      if (box == null || !box.hasSize || !box.attached) return;
+      widget.onRect(box.localToGlobal(Offset.zero) & box.size);
+    });
+    return widget.child;
   }
 }

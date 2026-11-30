@@ -181,7 +181,6 @@ class SubscriptionDetailPanel extends StatelessWidget {
                               advanceAmount: 75000,
                               images: const <String>[],
                               tenantIds: const <String>[],
-                              createdAt: DateTime.now(),
                             );
                             pc.returnTabIndex.value = 0;
                             nav.currentIndex.value = 1;

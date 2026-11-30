@@ -1,5 +1,6 @@
 import 'package:agremate_admin/network_utils/dio_client.dart';
 import 'package:agremate_admin/network_utils/app_end_points.dart';
+import 'package:agremate_admin/network_utils/media_upload_service.dart';
 import 'package:agremate_admin/modules/documents/model/document_model.dart';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
@@ -37,17 +38,7 @@ class DocumentRepository {
         AppEndpoints.getPropertyDocumentByPropertyId,
         queryParameters: {'propertyId': propertyId},
       );
-      final data = response.data;
-      final List<dynamic> result;
-      if (data is List) {
-        result = data;
-      } else if (data is Map && data['result'] is List) {
-        result = data['result'] as List<dynamic>;
-      } else if (data is Map && data['result'] is Map) {
-        result = [data['result']];
-      } else {
-        result = [];
-      }
+      final result = _documentList(response.data);
       return result
           .whereType<Map>()
           .map((json) => DocumentModel.fromPropertyDocumentApi(
@@ -56,6 +47,31 @@ class DocumentRepository {
     } catch (e) {
       rethrow;
     }
+  }
+
+  List<dynamic> _documentList(dynamic data) {
+    if (data is List) return data;
+    if (data is! Map) return [];
+    if (data['result'] != null && !identical(data['result'], data)) {
+      final nested = _documentList(data['result']);
+      if (nested.isNotEmpty) return nested;
+    }
+    for (final key in [
+      'documents',
+      'propertyDocuments',
+      'items',
+      'data',
+      'files',
+    ]) {
+      if (data[key] is List) return data[key] as List;
+    }
+    if (data['documentDetail'] is Map ||
+        data['fileName'] != null ||
+        data['documentName'] != null ||
+        data['name'] != null) {
+      return [data];
+    }
+    return [];
   }
 
   Future<List<DocumentCategory>> getDocumentCategories() async {
@@ -82,30 +98,39 @@ class DocumentRepository {
 
   Future<List<DocumentEntity>> getEntitiesByCategory(int category) async {
     try {
-      final response = await DioClient.instance.get(
-        AppEndpoints.entitiesByCategory,
-        queryParameters: {
-          'category': category,
-          'page': 1,
-          'pageSize': 50,
-        },
-      );
-      final data = response.data;
-      if (data is Map && data['status'] == false) {
-        throw Exception(data['message'] ?? 'Failed to load entities');
+      final items = <DocumentEntity>[];
+      var page = 1;
+      const pageSize = 100;
+      while (page <= 20) {
+        final response = await DioClient.instance.get(
+          AppEndpoints.entitiesByCategory,
+          queryParameters: {
+            'category': category,
+            'page': page,
+            'pageSize': pageSize,
+          },
+        );
+        final data = response.data;
+        if (data is Map && data['status'] == false) {
+          throw Exception(data['message'] ?? 'Failed to load entities');
+        }
+        final raw = data is Map ? data['result'] : data;
+        final list = raw is List
+            ? raw
+            : raw is Map
+                ? (raw['items'] ?? raw['data'] ?? raw['entities'] ?? const [])
+                : const [];
+        if (list is! List) break;
+        final pageItems = list
+            .whereType<Map>()
+            .map((e) => DocumentEntity.fromJson(Map<String, dynamic>.from(e)))
+            .where((e) => e.id.isNotEmpty)
+            .toList();
+        items.addAll(pageItems);
+        if (pageItems.length < pageSize) break;
+        page++;
       }
-      final raw = data is Map ? data['result'] : data;
-      final list = raw is List
-          ? raw
-          : raw is Map
-              ? (raw['items'] ?? raw['data'] ?? raw['entities'] ?? const [])
-              : const [];
-      if (list is! List) return [];
-      return list
-          .whereType<Map>()
-          .map((e) => DocumentEntity.fromJson(Map<String, dynamic>.from(e)))
-          .where((e) => e.id.isNotEmpty)
-          .toList();
+      return items;
     } on DioException catch (e) {
       throw Exception(_dioMessage(e, 'Failed to load entities'));
     }
@@ -113,42 +138,37 @@ class DocumentRepository {
 
   Future<Map<String, dynamic>?> uploadDocument({
     required String? propertyId,
-    required String category,
+    required int category,
     required PlatformFile file,
     required String fileName,
+    CancelToken? cancelToken,
   }) async {
     final bytes = await _readBytes(file);
     if (bytes == null) throw Exception('Could not read the selected file.');
-    try {
-      final form = FormData.fromMap({
-        'files': MultipartFile.fromBytes(bytes, filename: fileName),
-        'documentCategory': category,
-        if (propertyId != null && propertyId.isNotEmpty) 'id': propertyId,
-      });
-      final response = await DioClient.instance.post(
-        AppEndpoints.uploadDoc,
-        data: form,
-      );
-      final data = response.data;
-      if (data is Map && data['status'] == false) {
-        throw Exception(data['message'] ?? 'Upload failed');
-      }
-      if (data is Map) {
-        final result = data['result'];
-        final firstResult = (result is List && result.isNotEmpty)
-            ? Map<String, dynamic>.from(result.first as Map)
-            : null;
-        return <String, dynamic>{
-          'message': (data['message'] ?? 'Document uploaded successfully').toString(),
-          if (firstResult != null) ...firstResult,
-        };
-      }
-      return <String, dynamic>{
-        'message': 'Document uploaded successfully',
-      };
-    } on DioException catch (e) {
-      throw Exception(_dioMessage(e, 'Upload failed'));
+    final uploaded = await MediaUploadService().uploadOne(
+      documentCategory: '$category',
+      id: propertyId,
+      fileName: fileName,
+      bytes: bytes,
+      cancelToken: cancelToken,
+    );
+    final hasFile = (uploaded['id'] ??
+            uploaded['documentId'] ??
+            uploaded['documentDetailId'] ??
+            uploaded['fileName'] ??
+            uploaded['originalUrl'] ??
+            uploaded['absolutePath'] ??
+            '')
+        .toString()
+        .trim()
+        .isNotEmpty;
+    if (!hasFile) {
+      throw Exception('FAILED:Upload failed');
     }
+    return <String, dynamic>{
+      ...uploaded,
+      'message': (uploaded['message'] ?? 'Document uploaded successfully').toString(),
+    };
   }
 
   String _dioMessage(DioException e, String fallback) {

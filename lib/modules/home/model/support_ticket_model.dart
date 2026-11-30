@@ -39,7 +39,9 @@ class SupportTicketModel {
         resolutionNote = j['resolutionNote']?.toString(),
         firstResponseBreached = j['isFirstResponseBreached'] == true,
         resolutionBreached = j['isResolutionBreached'] == true,
-        createdAt = DateTime.tryParse((j['createdAt'] ?? '').toString())?.toLocal(),
+        createdAt = DateTime.tryParse(
+          (j['createdDate'] ?? j['createdAt'] ?? '').toString(),
+        )?.toLocal(),
         messageCount = j['messageCount'] ?? 0;
 
   bool get breached => firstResponseBreached || resolutionBreached;

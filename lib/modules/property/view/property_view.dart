@@ -8,6 +8,7 @@ import 'package:agremate_admin/modules/auth/controller/auth_controller.dart';
 import 'package:agremate_admin/modules/property/controller/property_controller.dart';
 import 'package:agremate_admin/core/widgets/kpi_card.dart';
 import 'package:agremate_admin/core/widgets/status_badge.dart';
+import 'package:agremate_admin/core/widgets/web_network_image.dart';
 import 'components/property_detail_panel.dart';
 import 'components/add_property_panel.dart';
 import 'components/create_pg_property_panel.dart';
@@ -190,8 +191,15 @@ class PropertyView extends StatelessWidget {
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 decoration: BoxDecoration(
                   color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(16),
                   border: Border.all(color: const Color(0xFFD6E8FA)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppTheme.brandSteelBlue.withValues(alpha: 0.05),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
                 ),
                 child: mobile
                     ? Column(
@@ -219,11 +227,13 @@ class PropertyView extends StatelessWidget {
               ],
             ),
                           const SizedBox(height: 12),
-                          if (auth != null && auth.isSuperAdmin) ...[
-                            _CategoryFilterSelector(pc: pc),
-                            const SizedBox(height: 12),
-                          ],
-                          if (canAddProperty)
+                          Wrap(
+                            spacing: 12,
+                            runSpacing: 12,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              _CategoryFilterSelector(pc: pc),
+                              if (canAddProperty)
                             ElevatedButton.icon(
                               onPressed: () async {
                                 final type =
@@ -251,6 +261,8 @@ class PropertyView extends StatelessWidget {
                                 ),
                               ),
                             ),
+                            ],
+                          ),
                         ],
                       )
                     : Row(
@@ -273,8 +285,8 @@ class PropertyView extends StatelessWidget {
                             ),
                           ),
                 const Spacer(),
-                          if (auth != null && auth.isSuperAdmin) ...[
-                            _CategoryFilterSelector(pc: pc),
+                          _CategoryFilterSelector(pc: pc),
+                          if (canAddProperty) ...[
                             const SizedBox(width: 16),
                           ],
                           if (canAddProperty)
@@ -308,6 +320,8 @@ class PropertyView extends StatelessWidget {
               ],
                       ),
             ),
+            const SizedBox(height: 12),
+            _StatusFilterBar(pc: pc),
             const SizedBox(height: 16),
             LayoutBuilder(
               builder: (context, constraints) {
@@ -440,27 +454,7 @@ class _PropertyCard extends StatelessWidget {
         ? prop.pgRentRangeLabel!
         : '₹ ${NumberFormat.decimalPattern('en_IN').format(prop.rentAmount)}/ Month';
 
-    Widget statusBadge;
-    switch (prop.status) {
-      case PropertyStatus.rented:
-        statusBadge = StatusBadge.rented();
-        break;
-      case PropertyStatus.available:
-        statusBadge = StatusBadge.available();
-        break;
-      case PropertyStatus.booked:
-        statusBadge = StatusBadge.booked();
-        break;
-      case PropertyStatus.requested:
-        statusBadge = StatusBadge.requested();
-        break;
-      case PropertyStatus.maintenance:
-        statusBadge = StatusBadge.maintenance();
-        break;
-      case PropertyStatus.unknown:
-        statusBadge = StatusBadge.unknown();
-        break;
-    }
+    final statusBadge = StatusBadge.forProperty(prop.status);
 
     return SizedBox(
         width: width,
@@ -499,51 +493,79 @@ class _PropertyCard extends StatelessWidget {
               children: [
                 if (hasImage)
                     _greyPhoto(
-                  Image.network(
-                    prop.imageUrl!,
-                    fit: BoxFit.cover,
-                    errorBuilder: (c, e, s) => _placeholder(),
+                      WebNetworkImage(
+                        url: prop.imageUrl!,
+                        fit: BoxFit.cover,
+                        errorWidget: (_) => _placeholder(),
                       ),
                   )
                 else
                     _greyPhoto(_placeholder()),
-                Positioned(
-                    top: isMobile ? 8 : 12,
-                    left: isMobile ? 8 : 12,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(20),
-                    child: BackdropFilter(
-                      filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                      child: Container(
-                          padding: EdgeInsets.symmetric(
-                              horizontal: isMobile ? 8 : 14,
-                              vertical: isMobile ? 4 : 7),
-                        decoration: BoxDecoration(
+                if (isMobile)
+                  Positioned(
+                    top: 6,
+                    left: 6,
+                    right: 6,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Flexible(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: _mobileOverlayChip(
+                              priceLabel.replaceAll(' ', ''),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        prop.isDeleted
+                            ? _compactStatus(StatusBadge.deleted())
+                            : prop.isPg
+                                ? _mobileOverlayChip('PG')
+                                : _compactStatus(statusBadge),
+                      ],
+                    ),
+                  )
+                else
+                  Positioned(
+                    top: 12,
+                    left: 12,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(20),
+                      child: BackdropFilter(
+                        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 7,
+                          ),
+                          decoration: BoxDecoration(
                             color: const Color(0xFFBDBDBD)
                                 .withValues(alpha: 0.35),
-                          borderRadius: BorderRadius.circular(20),
+                            borderRadius: BorderRadius.circular(20),
                             border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.6)),
-                        ),
-                        child: Text(
+                              color: Colors.white.withValues(alpha: 0.6),
+                            ),
+                          ),
+                          child: Text(
                             priceLabel,
-                            style: TextStyle(
-                            color: Colors.white,
-                              fontSize: isMobile ? 11 : 13,
-                            fontWeight: FontWeight.w600,
-                              shadows: const [
-                              Shadow(
-                                color: Colors.black26,
-                                blurRadius: 3,
-                                offset: Offset(0, 1),
-                              ),
-                            ],
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              shadows: [
+                                Shadow(
+                                  color: Colors.black26,
+                                  blurRadius: 3,
+                                  offset: Offset(0, 1),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
                 Positioned(
                   left: 0,
                   right: 0,
@@ -562,47 +584,53 @@ class _PropertyCard extends StatelessWidget {
                     ),
                   ),
                 ),
-                Positioned(
-                    top: isMobile ? 8 : 12,
-                    right: isMobile ? 8 : 12,
+                if (!isMobile)
+                  Positioned(
+                    top: 12,
+                    right: 12,
                     child: prop.isDeleted
                         ? StatusBadge.deleted()
                         : prop.isPg
-                        ? ClipRRect(
-                            borderRadius: BorderRadius.circular(20),
-                            child: BackdropFilter(
-                              filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                              child: Container(
-                                padding: EdgeInsets.symmetric(
-                                    horizontal: isMobile ? 8 : 14,
-                                    vertical: isMobile ? 4 : 7),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFBDBDBD)
-                                      .withValues(alpha: 0.35),
-                                  borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(
-                                      color: Colors.white
-                                          .withValues(alpha: 0.6)),
-                                ),
-                                child: Text(
-                                  'PG',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: isMobile ? 11 : 13,
-                                    fontWeight: FontWeight.w600,
-                                    shadows: const [
-                                      Shadow(
-                                        color: Colors.black26,
-                                        blurRadius: 3,
-                                        offset: Offset(0, 1),
+                            ? ClipRRect(
+                                borderRadius: BorderRadius.circular(20),
+                                child: BackdropFilter(
+                                  filter: ImageFilter.blur(
+                                    sigmaX: 12,
+                                    sigmaY: 12,
+                                  ),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 7,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFBDBDBD)
+                                          .withValues(alpha: 0.35),
+                                      borderRadius: BorderRadius.circular(20),
+                                      border: Border.all(
+                                        color: Colors.white
+                                            .withValues(alpha: 0.6),
                                       ),
-                                    ],
+                                    ),
+                                    child: const Text(
+                                      'PG',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        shadows: [
+                                          Shadow(
+                                            color: Colors.black26,
+                                            blurRadius: 3,
+                                            offset: Offset(0, 1),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ),
-                          )
-                        : statusBadge,
+                              )
+                            : statusBadge,
                   ),
                   Positioned(
                     left: isMobile ? 10 : 16,
@@ -663,6 +691,19 @@ class _PropertyCard extends StatelessWidget {
                           ],
                         ],
                       ),
+                      if (prop.createdAt != null) ...[
+                        SizedBox(height: isMobile ? 3 : 6),
+                        Text(
+                          'Created: ${DateFormat('d MMM yyyy').format(prop.createdAt!.toLocal())}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: isMobile ? 10 : 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -672,6 +713,51 @@ class _PropertyCard extends StatelessWidget {
         ),
       ),
         ),
+    );
+  }
+
+  Widget _compactStatus(StatusBadge badge) {
+    return StatusBadge(
+      label: badge.label,
+      color: badge.color,
+      backgroundColor: badge.backgroundColor,
+      textColor: badge.textColor,
+      borderColor: badge.borderColor,
+      fontSize: 8,
+    );
+  }
+
+  Widget _mobileOverlayChip(String label) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(20),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+          decoration: BoxDecoration(
+            color: const Color(0xFFBDBDBD).withValues(alpha: 0.35),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.6)),
+          ),
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 8,
+              fontWeight: FontWeight.w600,
+              shadows: [
+                Shadow(
+                  color: Colors.black26,
+                  blurRadius: 3,
+                  offset: Offset(0, 1),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -797,6 +883,88 @@ class _Pagination extends StatelessWidget {
         ],
       );
     });
+  }
+}
+
+class _StatusFilterBar extends StatelessWidget {
+  final PropertyController pc;
+  const _StatusFilterBar({required this.pc});
+
+  @override
+  Widget build(BuildContext context) {
+    return Obx(() {
+      final items = pc.statusCounts;
+      if (items.isEmpty) return const SizedBox.shrink();
+      final selected = pc.selectedStatus.value;
+      final total = items.fold<int>(0, (sum, item) => sum + item.value);
+      return Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          _chip(
+            label: 'All',
+            count: total,
+            selected: selected.isEmpty,
+            onTap: () => pc.setStatusFilter(''),
+          ),
+          ...items.map(
+            (item) => _chip(
+              label: item.key,
+              count: item.value,
+              selected: selected.toLowerCase() == item.key.toLowerCase(),
+              onTap: () => pc.setStatusFilter(item.key),
+            ),
+          ),
+        ],
+      );
+    });
+  }
+
+  Widget _chip({
+    required String label,
+    required int count,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: selected ? AppTheme.brandSteelBlue : AppTheme.brandWhite,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: selected ? AppTheme.brandSteelBlue : AppTheme.border,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  color: selected ? AppTheme.brandWhite : AppTheme.textSecondary,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '$count',
+                style: TextStyle(
+                  color: selected ? AppTheme.brandPaleSky : AppTheme.landlordText,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 12,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 

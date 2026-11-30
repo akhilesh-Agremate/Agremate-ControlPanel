@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:get/get.dart';
 import 'package:agremate_admin/modules/documents/model/document_model.dart';
@@ -50,8 +51,19 @@ class DocumentController extends GetxController {
   }
 
   List<DocumentModel> get allFiles {
-    if (searchQuery.isEmpty) return documents.toList();
-    final query = searchQuery.toLowerCase();
+    final query = searchQuery.trim().toLowerCase();
+    if (query.isEmpty) return documents.toList();
+    final selected = selectedProperty.value;
+    if (selected != null) {
+      final name = selected.name.toLowerCase();
+      final landlord = selected.landlordName.toLowerCase();
+      final tenant = (selected.primaryTenantName ?? '').toLowerCase();
+      if (name.contains(query) ||
+          landlord.contains(query) ||
+          tenant.contains(query)) {
+        return documents.toList();
+      }
+    }
     return documents
         .where(
           (d) =>
@@ -95,8 +107,9 @@ class DocumentController extends GetxController {
       categoriesError.value = '';
       final list = await Get.find<DocumentRepository>().getDocumentCategories();
 
-      list.sort((a, b) => a.value.compareTo(b.value));
-      categories.assignAll(list);
+      final visible = list.where((c) => c.isSelectable).toList();
+      visible.sort((a, b) => a.value.compareTo(b.value));
+      categories.assignAll(visible);
     } catch (e) {
       categoriesError.value = e.toString().replaceFirst('Exception: ', '');
     } finally {
@@ -137,10 +150,15 @@ class DocumentController extends GetxController {
     try {
       isDetailLoading.value = true;
       errorMessage.value = '';
-      final repo = Get.find<PropertyRepository>();
-      final detail = await repo.getPropertyById(property.id);
-      if (selectedProperty.value?.id != property.id) return;
-      selectedProperty.value = detail;
+      var detail = property;
+      try {
+        detail = await Get.find<PropertyRepository>().getPropertyById(property.id);
+        if (selectedProperty.value?.id != property.id) return;
+        selectedProperty.value = detail;
+      } catch (e) {
+        AppLogger.e('DocumentController', 'Property detail not available', e);
+        if (selectedProperty.value?.id != property.id) return;
+      }
 
       final docRepo = Get.find<DocumentRepository>();
       final apiDocs = await docRepo.getPropertyDocuments(property.id);
@@ -179,6 +197,25 @@ class DocumentController extends GetxController {
       entities.clear();
       final list =
           await Get.find<DocumentRepository>().getEntitiesByCategory(category);
+      final cat = categories.firstWhereOrNull((c) => c.value == category);
+      if (cat != null && cat.needsProperty) {
+        for (final p in properties) {
+          if (p.id.isEmpty) continue;
+          final exists = list.any(
+            (e) => e.id.toLowerCase() == p.id.toLowerCase(),
+          );
+          if (!exists) {
+            list.add(DocumentEntity(
+              id: p.id,
+              name: p.name,
+              additionalInfo: p.address.address,
+            ));
+          }
+        }
+      }
+      list.sort(
+        (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+      );
       entities.assignAll(list);
     } catch (e) {
       entitiesError.value = e.toString().replaceFirst('Exception: ', '');
@@ -192,6 +229,8 @@ class DocumentController extends GetxController {
     required DocumentCategory category,
     PropertyModel? property,
     String? entityId,
+    String? entityName,
+    CancelToken? cancelToken,
   }) async {
     final id = (entityId != null && entityId.isNotEmpty)
         ? entityId
@@ -203,16 +242,31 @@ class DocumentController extends GetxController {
     try {
       final uploadedDoc = await Get.find<DocumentRepository>().uploadDocument(
         propertyId: id,
-        category: category.key,
+        category: category.value,
         file: file,
         fileName: file.name,
+        cancelToken: cancelToken,
       );
-      final message = (uploadedDoc?['message'] ?? 'Document uploaded successfully').toString();
+      final message =
+          (uploadedDoc?['message'] ?? 'Document uploaded successfully').toString();
+      if (message.toLowerCase().contains('still processing')) {
+        AppToast.error('Still processing, check again shortly');
+        return false;
+      }
       AppToast.success(message);
       await _refreshForEntity(id);
       return true;
     } catch (e) {
-      AppToast.error(e.toString().replaceFirst('Exception: ', ''));
+      var err = e.toString().replaceFirst('Exception: ', '');
+      if (err.toLowerCase().contains('cancel')) return false;
+      if (err.startsWith('FAILED:')) {
+        err = err.replaceFirst('FAILED:', '').trim();
+      }
+      if (err.toLowerCase().contains('still processing')) {
+        AppToast.error('Still processing, check again shortly');
+        return false;
+      }
+      AppToast.error(err.isNotEmpty ? err : 'Upload failed');
       return false;
     }
   }

@@ -3,9 +3,13 @@ import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:agremate_admin/core/theme/app_colors.dart';
 import 'package:agremate_admin/core/theme/theme.dart';
+import 'package:agremate_admin/core/widgets/app_toast.dart';
 import 'package:agremate_admin/core/widgets/glass_card.dart';
 import 'package:agremate_admin/modules/home/controller/home_controller.dart';
 import 'package:agremate_admin/modules/home/model/rental_agreement_item.dart';
+import 'package:agremate_admin/modules/layout/controller/navigation_controller.dart';
+import 'package:agremate_admin/modules/property/controller/property_controller.dart';
+import 'package:agremate_admin/modules/property/model/property_model.dart';
 
 class RentalAgreementsDetailView extends StatelessWidget {
   const RentalAgreementsDetailView({super.key});
@@ -65,10 +69,12 @@ class RentalAgreementsDetailView extends StatelessWidget {
                           children: [
                             for (final s in statuses)
                               ChoiceChip(
-                                label: Text(s),
+                                label: Text(
+                                  '$s ${s == 'All' ? all.length : all.where((a) => a.status == s).length}',
+                                ),
                                 selected: filter == s,
                                 onSelected: (_) =>
-                                c.rentalAgreementFilter.value = s,
+                                    c.rentalAgreementFilter.value = s,
                               ),
                           ],
                         ),
@@ -156,6 +162,7 @@ class RentalAgreementsDetailView extends StatelessWidget {
         .join(' · ');
 
     return GlassCard(
+      onTap: () => _openProperty(a),
       color: AppTheme.brandWhite,
       borderColor: AppTheme.border,
       padding: const EdgeInsets.all(16),
@@ -238,6 +245,40 @@ class RentalAgreementsDetailView extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  void _openProperty(RentalAgreementItem a) {
+    if (!Get.isRegistered<PropertyController>() ||
+        !Get.isRegistered<NavigationController>()) {
+      AppToast.warning('Property details not found');
+      return;
+    }
+    final pc = Get.find<PropertyController>();
+    final nav = Get.find<NavigationController>();
+    final propertyId = a.propertyId.trim();
+    PropertyModel? match;
+    for (final p in pc.properties) {
+      if (propertyId.isNotEmpty && p.id == propertyId) {
+        match = p;
+        break;
+      }
+    }
+    if (match == null && a.propertyName.trim().isNotEmpty) {
+      final name = a.propertyName.trim().toLowerCase();
+      for (final p in pc.properties) {
+        if (p.name.trim().toLowerCase() == name) {
+          match = p;
+          break;
+        }
+      }
+    }
+    if (match == null) {
+      AppToast.warning('Property details not found');
+      return;
+    }
+    pc.returnTabIndex.value = 0;
+    pc.openPropertyDetails(match);
+    nav.currentIndex.value = 1;
   }
 
   String _dash(String value) => value.isEmpty ? '-' : value;

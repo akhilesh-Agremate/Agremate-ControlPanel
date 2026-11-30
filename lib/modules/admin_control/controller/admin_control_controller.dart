@@ -17,8 +17,18 @@ class AdminControlController extends GetxController {
   final isUpdating = false.obs;
   final isCreatingArticle = false.obs;
   final isGrantingAccess = false.obs;
+  final articleAccessUsers = <Map<String, dynamic>>[].obs;
+  final isArticleAccessLoading = false.obs;
   final errorMessage = ''.obs;
+  final broadcasts = <Map<String, dynamic>>[].obs;
+  final isBroadcastLoading = false.obs;
+  final isSendingBroadcast = false.obs;
+  final broadcastPage = 1.obs;
+  final broadcastTotal = 0.obs;
   bool _loadingContact = false;
+  int _broadcastRequest = 0;
+  bool _loadingArticleAccess = false;
+  bool _articleAccessLoaded = false;
 
   Future<void> loadLandlordContactAccess() async {
     if (_loadingContact || isUpdating.value) return;
@@ -51,6 +61,7 @@ class AdminControlController extends GetxController {
       final message = response['message']?.toString() ??
           'Dashboard access granted successfully for $phoneNumber.';
       AppToast.success(message);
+      await loadArticleAccessUsers(force: true);
       return true;
     } catch (e) {
       final err = e.toString().replaceFirst('Exception: ', '');
@@ -96,6 +107,106 @@ class AdminControlController extends GetxController {
       return false;
     } finally {
       isCreatingArticle.value = false;
+    }
+  }
+
+  Future<void> loadArticleAccessUsers({bool force = false}) async {
+    if (_loadingArticleAccess) return;
+    if (_articleAccessLoaded && !force) return;
+    _loadingArticleAccess = true;
+    try {
+      isArticleAccessLoading.value = true;
+      articleAccessUsers.assignAll(await _repository.getArticleAccessUsers());
+    } catch (e) {
+      articleAccessUsers.clear();
+      final err = e.toString().replaceFirst('Exception: ', '');
+      AppToast.error(err.isNotEmpty ? err : 'Failed to load article access users');
+    } finally {
+      _articleAccessLoaded = true;
+      _loadingArticleAccess = false;
+      isArticleAccessLoading.value = false;
+    }
+  }
+
+  Future<void> loadBroadcasts({int page = 1}) async {
+    final request = ++_broadcastRequest;
+    isBroadcastLoading.value = true;
+    try {
+      final result = await _repository.getBroadcasts(pageNumber: page);
+      if (request != _broadcastRequest) return;
+      final items = result['items'];
+      broadcasts.assignAll(
+        items is List
+            ? items.whereType<Map>().map((e) => Map<String, dynamic>.from(e))
+            : <Map<String, dynamic>>[],
+      );
+      broadcastPage.value = result['pageNumber'] is int
+          ? result['pageNumber'] as int
+          : page;
+      broadcastTotal.value = result['totalCount'] is int
+          ? result['totalCount'] as int
+          : broadcasts.length;
+    } catch (e) {
+      if (request != _broadcastRequest) return;
+      final err = e.toString().replaceFirst('Exception: ', '');
+      AppToast.error(err.isNotEmpty ? err : 'Failed to load broadcasts');
+    } finally {
+      if (request == _broadcastRequest) isBroadcastLoading.value = false;
+    }
+  }
+
+  Future<bool> sendBroadcast({
+    required String title,
+    required String body,
+    String type = 'BROADCAST',
+    int audience = 0,
+    int platform = 0,
+    bool saveInApp = true,
+    String? actionUrl,
+    Map<String, String>? extraData,
+  }) async {
+    if (isSendingBroadcast.value) return false;
+    try {
+      isSendingBroadcast.value = true;
+      final response = await _repository.sendBroadcast(
+        title: title,
+        body: body,
+        type: type,
+        audience: audience,
+        platform: platform,
+        saveInApp: saveInApp,
+        actionUrl: actionUrl,
+        extraData: extraData,
+      );
+      final message = response['message']?.toString();
+      AppToast.success(
+        message != null && message.isNotEmpty
+            ? message
+            : 'Broadcast accepted for processing',
+      );
+      await loadBroadcasts(page: 1);
+      return true;
+    } catch (e) {
+      final err = e.toString().replaceFirst('Exception: ', '');
+      AppToast.error(err.isNotEmpty ? err : 'Failed to send broadcast');
+      return false;
+    } finally {
+      isSendingBroadcast.value = false;
+    }
+  }
+
+  Future<Map<String, dynamic>?> getBroadcast(String id, {bool notify = true}) async {
+    try {
+      final item = await _repository.getBroadcast(id);
+      final index = broadcasts.indexWhere((e) => '${e['id']}' == id);
+      if (index >= 0) broadcasts[index] = item;
+      return item;
+    } catch (e) {
+      if (notify) {
+        final err = e.toString().replaceFirst('Exception: ', '');
+        AppToast.error(err.isNotEmpty ? err : 'Failed to load broadcast');
+      }
+      return null;
     }
   }
 

@@ -335,16 +335,6 @@ class HomeController extends GetxController {
       AppLogger.i('HomeController', 'Fetch recent activity started');
       isLoading.value = true;
       final result = await _dashboardRepo.getRecentActivity();
-      final createdDates = <String, String>{};
-      for (final item in _asMapList(result['recentProperties'])) {
-        final id = (item['propertyId'] ?? item['id'] ?? '').toString();
-        final created = _formatDateString(
-          item['createdDate'] ?? item['createdAt'],
-        );
-        if (id.isNotEmpty && created.isNotEmpty) {
-          createdDates[id] = created;
-        }
-      }
 
       recentRent.assignAll(
         _visibleActivityMaps(
@@ -362,7 +352,9 @@ class HomeController extends GetxController {
               'location': item['location'] ?? '',
               'joinedDate': _formatDateString(item['joinedDate']),
               'paymentDate': _formatDateString(item['paymentDate']),
-              'createdDate': createdDates[propertyId] ?? '',
+              'createdDate': _formatDateString(
+                item['createdDate'] ?? item['createdAt'],
+              ),
               'type': 'rent',
             };
           }).toList(),
@@ -380,6 +372,9 @@ class HomeController extends GetxController {
               'type': 'subscription',
               'detail': item['planName'] ?? '',
               'subscriptionDate': _formatDateString(item['subscriptionDate']),
+              'createdDate': _formatDateString(
+                item['createdDate'] ?? item['createdAt'],
+              ),
             };
           }).toList(),
         ),
@@ -400,6 +395,9 @@ class HomeController extends GetxController {
                   model.tenantName.isNotEmpty ? model.tenantName : 'N/A',
               'location': item['location'] ?? model.location,
               'raisedDate': _formatDate(model.requestDate),
+              'createdDate': model.createdDate == null
+                  ? ''
+                  : _formatDate(model.createdDate!),
               'resolvedDate': model.completedDate != null
                   ? _formatDate(model.completedDate!)
                       : null,
@@ -422,7 +420,10 @@ class HomeController extends GetxController {
               'tenantName': item['tenantName'] ?? 'N/A',
               'location': item['location'] ?? item['address'] ?? '',
               'status': item['status'] ?? '',
-              'joinedDate': _formatDateString(item['createdDate']),
+              'joinedDate': _formatDateString(item['joinedDate']),
+              'createdDate': _formatDateString(
+                item['createdDate'] ?? item['createdAt'],
+              ),
               'propertyImages': item['thumbnailUrl'] != null &&
                       item['thumbnailUrl'].toString().isNotEmpty
                   ? [item['thumbnailUrl'].toString()]
@@ -447,8 +448,9 @@ class HomeController extends GetxController {
           'tenantName': item['tenantName'] ?? 'N/A',
           'landlordName': item['landlordName'] ?? 'N/A',
           'fileTypes': [ext],
-          'date': _formatDateString(
-            item['uploadedDate'] ?? item['createdDate'],
+          'date': _formatDateString(item['uploadedDate']),
+          'createdDate': _formatDateString(
+            item['createdDate'] ?? item['createdAt'],
           ),
           'sortDate': DateTime.tryParse(
                 (item['uploadedDate'] ?? item['createdDate'] ?? '').toString(),
@@ -471,6 +473,33 @@ class HomeController extends GetxController {
         uniqueDocs.putIfAbsent(key, () => doc);
       }
       documentList.assignAll(_visibleActivityMaps(uniqueDocs.values.toList()));
+
+      final supportItems = _asMapList(
+        result['recentSupportTickets'] ??
+            result['recentSupports'] ??
+            result['supportTickets'],
+      ).map((item) {
+        final status = (item['status'] ?? '').toString();
+        final raisedByName =
+            (item['raisedByName'] ?? item['createdBy'] ?? '').toString();
+        return {
+          'id': (item['id'] ?? item['ticketId'] ?? '').toString(),
+          'title': (item['title'] ?? item['ticketNumber'] ?? '').toString(),
+          'category': (item['category'] ?? '').toString(),
+          'message': (item['message'] ?? item['description'] ?? '').toString(),
+          'raisedByName': raisedByName,
+          'status': status,
+          'date': _formatDateString(item['raisedDate']),
+          'createdDate': _formatDateString(
+            item['createdDate'] ?? item['createdAt'],
+          ),
+          'closedDate': _formatDateString(
+            item['closedDate'] ?? item['closedAt'] ?? item['resolvedDate'],
+          ),
+          'type': 'support',
+        };
+      }).toList();
+      supportList.assignAll(supportItems);
       AppLogger.i('HomeController', 'Fetch recent activity success');
     } catch (e) {
       AppLogger.e('HomeController', 'Fetch recent activity failed', e);
@@ -479,6 +508,7 @@ class HomeController extends GetxController {
       recentServices.clear();
       propertyList.clear();
       documentList.clear();
+      supportList.clear();
     } finally {
       isLoading.value = false;
     }
