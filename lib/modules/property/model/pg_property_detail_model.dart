@@ -575,6 +575,17 @@ class PgBed {
     this.tenant,
   });
 
+  static int _statusFromJson(dynamic v) {
+    if (v is num) return v.toInt();
+    final s = v?.toString().trim().toLowerCase() ?? '';
+    if (s.isEmpty) return 0;
+    final n = int.tryParse(s);
+    if (n != null) return n;
+    if (s == 'occupied' || s == 'rented' || s == 'booked') return 1;
+    if (s == 'maintenance') return 2;
+    return 0;
+  }
+
   factory PgBed.fromJson(Map<String, dynamic> json) {
     final tMap = json['tenant'] is Map ? Map<String, dynamic>.from(json['tenant']) : null;
     final tName = json['tenantName']?.toString() ?? tMap?['name']?.toString();
@@ -587,7 +598,7 @@ class PgBed {
       unitId: (json['unitId'] ?? '').toString(),
       index: (json['index'] as num?)?.toInt() ?? 1,
       bedNumber: (json['bedNumber'] ?? 'Bed').toString(),
-      status: (json['status'] as num?)?.toInt() ?? 0,
+      status: _statusFromJson(json['status']),
       rent: (json['rent'] as num?)?.toDouble() ??
           (json['rentAmount'] as num?)?.toDouble() ??
           0.0,

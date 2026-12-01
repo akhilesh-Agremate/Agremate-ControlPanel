@@ -843,7 +843,7 @@ class PropertyRepository {
         if (documents.isNotEmpty) 'documents': documents,
       };
 
-      AppLogger.i('PropertyRepository', 'Creating PG property payload: $body');
+      AppLogger.i('PropertyRepository', 'Creating PG property');
 
       final response = await DioClient.instance.post(
         '${AppEndpoints.adminDashboardProperties}?category=PG',
@@ -952,7 +952,7 @@ class PropertyRepository {
         if (data['floors'] != null) 'floors': data['floors'],
       };
 
-      AppLogger.i('PropertyRepository', 'Update PG property payload: $body');
+      AppLogger.i('PropertyRepository', 'Update PG property id=$propertyId');
 
       final response = await DioClient.instance.put(
         '${AppEndpoints.adminDashboardProperties}/$propertyId',
@@ -1202,11 +1202,9 @@ class PropertyRepository {
         if (data['squareFeetArea'] != null) 'squareFeetArea': data['squareFeetArea'],
         'contractReference': raw['contractReference']?.toString() ?? '',
       };
-      AppLogger.i('PropertyRepository',
-          'Update docs count=${documents.length}: ${jsonEncode(documents)}');
       AppLogger.i(
         'PropertyRepository',
-        'Update images count=${linkedImageMaps.length}: ${jsonEncode(linkedImageMaps)}',
+        'Update docs count=${documents.length} images count=${linkedImageMaps.length}',
       );
 
       final response = await DioClient.instance.put(
@@ -1227,7 +1225,7 @@ class PropertyRepository {
       final response = await DioClient.instance.delete(
         '${AppEndpoints.adminDashboardProperties}/$id',
       );
-      AppLogger.i('PropertyRepository', 'deleteProperty Response: ${response.data}');
+      AppLogger.i('PropertyRepository', 'deleteProperty status=${response.statusCode}');
       final d = response.data;
       if (d is Map) {
         if (d['status'] == false) {

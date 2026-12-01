@@ -176,8 +176,7 @@ class MediaUploadService {
         data: body,
         cancelToken: cancelToken,
       );
-      debugPrint('MediaUpload init response: ${response.data}');
-      AppLogger.d('MediaUpload', 'init response: ${response.data}');
+      AppLogger.d('MediaUpload', 'init ok');
       return _resultList(response.data);
     } on DioException {
       rethrow;
