@@ -496,6 +496,7 @@ class _PropertyCard extends StatelessWidget {
                       WebNetworkImage(
                         url: prop.imageUrl!,
                         fit: BoxFit.cover,
+                        grey: prop.isDeleted,
                         errorWidget: (_) => _placeholder(),
                       ),
                   )

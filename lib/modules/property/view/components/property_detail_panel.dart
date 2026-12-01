@@ -208,7 +208,9 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
                       nav.currentIndex.value = pc.returnTabIndex.value!;
                       pc.returnTabIndex.value = null;
                     }
+                    final page = pc.currentPage.value;
                     pc.search('');
+                    pc.goToPage(page);
                     pc.closePropertyDetails();
                   },
                   icon: const Icon(
@@ -316,7 +318,9 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
       nav.currentIndex.value = pc.returnTabIndex.value!;
       pc.returnTabIndex.value = null;
     }
+    final page = pc.currentPage.value;
     pc.search('');
+    pc.goToPage(page);
     pc.closePropertyDetails();
   }
 
@@ -658,10 +662,7 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
                     final ids = widget.property.imageIds;
                     final imageId = index < ids.length ? ids[index] : '';
                     return GestureDetector(
-                      onTap: () {
-                        setState(() => _currentImageUrl = imgUrl);
-                        _showImageGallery(context, index);
-                      },
+                      onTap: () => _onPropertyPhotoTap(imgUrl, index),
                       child: Stack(
                         children: [
                           Container(
@@ -681,11 +682,9 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
                             child: WebNetworkImage(
                               url: imgUrl,
                               fit: BoxFit.cover,
+                              grey: widget.property.isDeleted,
                               viewIdSuffix: 'thumb-$index',
-                              onTap: () {
-                                setState(() => _currentImageUrl = imgUrl);
-                                _showImageGallery(context, index);
-                              },
+                              onTap: () => _onPropertyPhotoTap(imgUrl, index),
                             ),
                           ),
                           if (isCover)
@@ -862,11 +861,12 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
       child: WebNetworkImage(
         url: url,
         fit: BoxFit.cover,
+        grey: widget.property.isDeleted,
         errorWidget: (_) => _placeholderHero(height),
         viewIdSuffix: 'hero-${widget.property.id}',
         onTap: widget.property.images.isEmpty
             ? null
-            : () => _showImageGallery(context, index),
+            : () => _onPropertyPhotoTap(url, index),
       ),
     );
   }
@@ -1370,11 +1370,18 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
     );
   }
 
+  void _onPropertyPhotoTap(String imgUrl, int index) {
+    if (!mounted) return;
+    setState(() => _currentImageUrl = imgUrl);
+    _showImageGallery(context, index);
+  }
+
   void _openUploadedDocument({
     required String name,
     required String url,
     required bool isPdf,
   }) {
+    if (!mounted) return;
     if (url.isEmpty) return;
     if (isPdf) {
       Navigator.of(context, rootNavigator: true).push(
@@ -1566,6 +1573,7 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
   }
 
   void _showImageGallery(BuildContext context, int initialIndex) {
+    if (!mounted) return;
     setState(() => _galleryOpen = true);
     showDialog(
       context: context,
@@ -1607,6 +1615,7 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
                           child: WebNetworkImage(
                             url: widget.property.images[currentIndex],
                             fit: BoxFit.contain,
+                            grey: widget.property.isDeleted,
                           ),
                         ),
                       ),

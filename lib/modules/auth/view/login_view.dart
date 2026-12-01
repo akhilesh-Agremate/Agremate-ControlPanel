@@ -2,13 +2,12 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:agremate_admin/modules/auth/controller/auth_controller.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/theme/app_colors.dart';
 
 TextStyle _p(double size, {FontWeight w = FontWeight.w400, Color? color, double? height}) =>
-    GoogleFonts.poppins(fontSize: size, fontWeight: w, color: color, height: height);
+    TextStyle(fontFamily: 'Poppins', fontSize: size, fontWeight: w, color: color, height: height);
 
 class LoginView extends StatefulWidget {
   const LoginView({super.key});

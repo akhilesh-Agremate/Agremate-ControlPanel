@@ -68,64 +68,159 @@ class _PropertyCardsView extends StatelessWidget {
   final DocumentController dc;
   @override
   Widget build(BuildContext context) {
-    final items = dc.visibleProperties;
+    return Obx(() {
+      final items = dc.currentPageProperties;
+      final hasAny = dc.visibleProperties.isNotEmpty;
 
-    return ColoredBox(
-      color: AppColors.scaffoldLight,
-      child: SingleChildScrollView(
-        padding: EdgeInsets.all(
-          MediaQuery.sizeOf(context).width < 600
-              ? 14
-              : (MediaQuery.sizeOf(context).width < 850 ? 20 : 28),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            items.isEmpty
-                ? const Padding(
-              padding: EdgeInsets.only(top: 80),
-              child: Center(
-                child: Text(
-                  AppStrings.noPropertiesFound,
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.hintGrey,
-                  ),
-                ),
-              ),
-            )
-                : LayoutBuilder(
-              builder: (context, constraints) {
-                final crossAxisCount = constraints.maxWidth < 520
-                    ? 1
-                    : constraints.maxWidth < 820
-                    ? 2
-                    : constraints.maxWidth < 1100
-                    ? 3
-                    : 4;
-                final cardWidth =
-                    (constraints.maxWidth - 16 * (crossAxisCount - 1)) /
-                        crossAxisCount;
-                return Wrap(
-                  spacing: 16,
-                  runSpacing: 16,
-                  children: items
-                      .map(
-                        (prop) => _DocumentPropertyCard(
-                      prop: prop,
-                      width: cardWidth,
-                      onTap: () => dc.openPropertyDocuments(prop),
+      return ColoredBox(
+        color: AppColors.scaffoldLight,
+        child: SingleChildScrollView(
+          padding: EdgeInsets.all(
+            MediaQuery.sizeOf(context).width < 600
+                ? 14
+                : (MediaQuery.sizeOf(context).width < 850 ? 20 : 28),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              !hasAny
+                  ? const Padding(
+                      padding: EdgeInsets.only(top: 80),
+                      child: Center(
+                        child: Text(
+                          AppStrings.noPropertiesFound,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.hintGrey,
+                          ),
+                        ),
+                      ),
+                    )
+                  : LayoutBuilder(
+                      builder: (context, constraints) {
+                        final crossAxisCount = constraints.maxWidth < 520
+                            ? 1
+                            : constraints.maxWidth < 820
+                                ? 2
+                                : constraints.maxWidth < 1100
+                                    ? 3
+                                    : 4;
+                        final cardWidth =
+                            (constraints.maxWidth - 16 * (crossAxisCount - 1)) /
+                                crossAxisCount;
+                        return Wrap(
+                          spacing: 16,
+                          runSpacing: 16,
+                          children: items
+                              .map(
+                                (prop) => _DocumentPropertyCard(
+                                  prop: prop,
+                                  width: cardWidth,
+                                  onTap: () => dc.openPropertyDocuments(prop),
+                                ),
+                              )
+                              .toList(),
+                        );
+                      },
                     ),
-                  )
-                      .toList(),
-                );
-              },
-            ),
-          ],
+              const SizedBox(height: 32),
+              _DocumentsPagination(dc: dc),
+            ],
+          ),
         ),
-      ),
-    );
+      );
+    });
+  }
+}
+
+class _DocumentsPagination extends StatelessWidget {
+  final DocumentController dc;
+  const _DocumentsPagination({required this.dc});
+
+  List<Widget> _buildPageButtons(int current, int total) {
+    final pagesToShow = <int>{};
+    pagesToShow.add(1);
+    if (total > 0) pagesToShow.add(total);
+    if (current >= 1 && current <= total) pagesToShow.add(current);
+    for (int d = -2; d <= 2; d++) {
+      final p = current + d;
+      if (p >= 1 && p <= total) pagesToShow.add(p);
+    }
+    final sorted = pagesToShow.toList()..sort();
+
+    final widgets = <Widget>[];
+    int? prev;
+    for (final page in sorted) {
+      if (prev != null && page - prev > 1) {
+        widgets.add(
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              '…',
+              style: TextStyle(color: AppTheme.textMuted, fontSize: 14),
+            ),
+          ),
+        );
+      }
+      final isActive = page == current;
+      widgets.add(
+        InkWell(
+          onTap: () => dc.goToPage(page),
+          borderRadius: BorderRadius.circular(8),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            margin: const EdgeInsets.symmetric(horizontal: 3),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: isActive ? AppTheme.accentGreen : AppTheme.bgCardLight,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: isActive ? AppTheme.accentGreen : AppTheme.border,
+              ),
+            ),
+            child: Text(
+              '$page',
+              style: TextStyle(
+                color: isActive ? AppTheme.bgDark : AppTheme.textSecondary,
+                fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
+              ),
+            ),
+          ),
+        ),
+      );
+      prev = page;
+    }
+    return widgets;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Obx(() {
+      final total = dc.totalPages;
+      var current = dc.currentPage.value;
+      if (current > total) current = total;
+      if (current < 1) current = 1;
+      if (total <= 1) return const SizedBox.shrink();
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          if (current > 1)
+            IconButton(
+              onPressed: () => dc.goToPage(current - 1),
+              icon: const Icon(Icons.chevron_left, color: AppTheme.textPrimary),
+            ),
+          const SizedBox(width: 4),
+          ..._buildPageButtons(current, total),
+          const SizedBox(width: 4),
+          if (current < total)
+            IconButton(
+              onPressed: () => dc.goToPage(current + 1),
+              icon: const Icon(Icons.chevron_right, color: AppTheme.textPrimary),
+            ),
+        ],
+      );
+    });
   }
 }
 
@@ -191,6 +286,7 @@ class _DocumentPropertyCard extends StatelessWidget {
                       WebNetworkImage(
                         url: imageUrl,
                         fit: BoxFit.cover,
+                        grey: prop.isDeleted,
                         errorWidget: (_) => _placeholder(),
                       ),
                     )
