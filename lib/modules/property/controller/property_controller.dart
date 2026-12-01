@@ -128,9 +128,9 @@ class PropertyController extends GetxController {
     return int.tryParse(s) == null ? s : '';
   }
 
-  Timer? _autoRefreshTimer;
   bool _usersLoading = false;
   bool _usersLoaded = false;
+  bool _propertiesBusy = false;
   final isLandlordsLoading = false.obs;
   final isTenantsLoading = false.obs;
 
@@ -288,9 +288,6 @@ class PropertyController extends GetxController {
   void onInit() {
     super.onInit();
     fetchProperties();
-    _autoRefreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      refreshProperties();
-    });
     ever(currentPage, (_) {
       if (scrollController.hasClients) {
         scrollController.animateTo(
@@ -307,16 +304,17 @@ class PropertyController extends GetxController {
   }
 
   Future<void> refreshProperties() async {
+    if (_propertiesBusy || isRefreshing.value) return;
     try {
       isRefreshing.value = true;
+      _propertiesBusy = true;
       final fetched = await _repository.getAllProperties();
       final prevCount = properties.length;
       properties.assignAll(fetched);
       _applyFilters(resetPage: false);
       _buildDependentLists();
-      await fetchStats();
+      await fetchStats(force: true);
       _refreshKpiStats();
-      if (_usersLoaded) unawaited(_refreshUsersQuick());
       if (currentPage.value > totalPages) currentPage.value = totalPages;
       if (fetched.length > prevCount) {
         AppToast.success(
@@ -326,6 +324,7 @@ class PropertyController extends GetxController {
     } catch (_) {
     } finally {
       isRefreshing.value = false;
+      _propertiesBusy = false;
     }
   }
 
@@ -411,20 +410,27 @@ class PropertyController extends GetxController {
     fetchBhkTypes();
   }
 
-  Future<void> fetchProperties() async {
+  Future<void> fetchProperties({bool force = false}) async {
+    if (_propertiesBusy) return;
+    if (!force && properties.isNotEmpty) {
+      await _restoreDetailIfNeeded();
+      return;
+    }
     try {
       isLoading.value = true;
+      _propertiesBusy = true;
       currentPage.value = 1;
       final fetched = await _repository.getAllProperties();
       properties.assignAll(fetched);
       _applyFilters();
       _buildDependentLists();
-      await fetchStats();
+      await fetchStats(force: force || stats.value == null);
       _refreshKpiStats();
     } catch (e) {
       AppToast.error('Failed to fetch properties: $e');
     } finally {
       isLoading.value = false;
+      _propertiesBusy = false;
       await _restoreDetailIfNeeded();
     }
   }
@@ -493,7 +499,8 @@ class PropertyController extends GetxController {
   void _buildDependentLists() {
   }
 
-  Future<void> fetchStats() async {
+  Future<void> fetchStats({bool force = false}) async {
+    if (!force && stats.value != null) return;
     try {
       stats.value = await _repository.getPropertyStats();
     } catch (e) {
@@ -880,7 +887,6 @@ class PropertyController extends GetxController {
 
   @override
   void onClose() {
-    _autoRefreshTimer?.cancel();
     scrollController.dispose();
     super.onClose();
   }

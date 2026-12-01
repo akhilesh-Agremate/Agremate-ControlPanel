@@ -1024,7 +1024,12 @@ class HomeController extends GetxController {
     registeredUsersError.value = '';
   }
 
-  Future<void> fetchRegisteredUsers() async {
+  Future<void> fetchRegisteredUsers({bool force = false}) async {
+    if (!force &&
+        registeredLandlords.isNotEmpty &&
+        registeredTenants.isNotEmpty) {
+      return;
+    }
     final token = ++_tenantsLoadToken;
     final all = <RegisteredTenantItem>[];
     final seen = <String>{};

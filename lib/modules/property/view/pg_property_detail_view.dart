@@ -109,7 +109,9 @@ class _PgPropertyDetailViewState extends State<PgPropertyDetailView> {
                         nav.currentIndex.value = pc.returnTabIndex.value!;
                         pc.returnTabIndex.value = null;
                       }
+                      final page = pc.currentPage.value;
                       pc.search('');
+                      pc.goToPage(page);
                       pc.closePropertyDetails();
                     },
                     icon: const Icon(

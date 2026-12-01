@@ -13,7 +13,6 @@ dependencies:
   get: ^4.7.2
   get_storage: ^2.1.1
   fl_chart: ^0.70.2
-  google_fonts: ^6.2.1
   intl: ^0.20.2
   dio: ^5.9.2
   dartz: ^0.10.1
@@ -44,5 +43,15 @@ flutter:
         - asset: assets/fonts/Montserrat-VariableFont_wght.ttf
         - asset: assets/fonts/Montserrat-Italic-VariableFont_wght.ttf
           style: italic
+    - family: Poppins
+      fonts:
+        - asset: assets/fonts/Poppins-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Poppins-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Poppins-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Poppins-Bold.ttf
+          weight: 700
 
 

@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import 'package:agremate_admin/modules/documents/model/document_model.dart';
 import 'package:agremate_admin/modules/documents/repository/document_repository.dart';
 import 'package:agremate_admin/modules/layout/controller/navigation_controller.dart';
+import 'package:agremate_admin/modules/property/controller/property_controller.dart';
 import 'package:agremate_admin/modules/property/model/property_model.dart';
 import 'package:agremate_admin/modules/property/repository/property_repository.dart';
 import 'package:agremate_admin/core/utils/app_logger.dart';
@@ -21,6 +22,8 @@ class DocumentController extends GetxController {
   final isLoading = true.obs;
   final isDetailLoading = false.obs;
   final errorMessage = ''.obs;
+  final currentPage = 1.obs;
+  static const int perPage = 32;
   final returnTabIndex = Rxn<int>();
   final categories = <DocumentCategory>[].obs;
   final isCategoriesLoading = false.obs;
@@ -37,10 +40,18 @@ class DocumentController extends GetxController {
 
   String get searchQuery => Get.find<NavigationController>().searchQuery.value;
 
+  List<PropertyModel> get _allProperties {
+    if (Get.isRegistered<PropertyController>()) {
+      return Get.find<PropertyController>().properties.toList();
+    }
+    return properties.toList();
+  }
+
   List<PropertyModel> get visibleProperties {
     final query = searchQuery.toLowerCase();
-    if (query.isEmpty) return properties.toList();
-    return properties
+    final list = _allProperties;
+    if (query.isEmpty) return list;
+    return list
         .where(
           (p) =>
               p.name.toLowerCase().contains(query) ||
@@ -48,6 +59,30 @@ class DocumentController extends GetxController {
               (p.primaryTenantName ?? '').toLowerCase().contains(query),
         )
         .toList();
+  }
+
+  int get totalPages {
+    if (visibleProperties.isEmpty) return 1;
+    return (visibleProperties.length / perPage).ceil();
+  }
+
+  List<PropertyModel> get currentPageProperties {
+    final all = visibleProperties;
+    if (all.isEmpty) return [];
+    var page = currentPage.value;
+    if (page > totalPages) page = totalPages;
+    if (page < 1) page = 1;
+    final start = (page - 1) * perPage;
+    if (start >= all.length) return [];
+    var end = start + perPage;
+    if (end > all.length) end = all.length;
+    return all.sublist(start, end);
+  }
+
+  void goToPage(int page) {
+    if (page < 1) return;
+    if (page > totalPages) return;
+    currentPage.value = page;
   }
 
   List<DocumentModel> get allFiles {
@@ -84,14 +119,23 @@ class DocumentController extends GetxController {
     fetchCategories();
   }
 
-  Future<void> fetchProperties() async {
+  Future<void> fetchProperties({bool force = false}) async {
     try {
       errorMessage.value = '';
       isLoading.value = true;
       selectedProperty.value = null;
       documents.clear();
-      final repo = Get.find<PropertyRepository>();
-      properties.assignAll(await repo.getAllProperties());
+      currentPage.value = 1;
+      if (Get.isRegistered<PropertyController>()) {
+        final pc = Get.find<PropertyController>();
+        if (force || pc.properties.isEmpty) {
+          await pc.fetchProperties(force: force);
+        }
+        properties.assignAll(pc.properties.toList());
+      } else {
+        final repo = Get.find<PropertyRepository>();
+        properties.assignAll(await repo.getAllProperties());
+      }
     } catch (e) {
       errorMessage.value = 'Failed to load properties.';
     } finally {
@@ -199,7 +243,7 @@ class DocumentController extends GetxController {
           await Get.find<DocumentRepository>().getEntitiesByCategory(category);
       final cat = categories.firstWhereOrNull((c) => c.value == category);
       if (cat != null && cat.needsProperty) {
-        for (final p in properties) {
+        for (final p in _allProperties) {
           if (p.id.isEmpty) continue;
           final exists = list.any(
             (e) => e.id.toLowerCase() == p.id.toLowerCase(),
@@ -309,7 +353,7 @@ class DocumentController extends GetxController {
 
   Future<void> _refreshForEntity(String entityId) async {
     final lowerId = entityId.toLowerCase();
-    PropertyModel? match = properties.firstWhereOrNull(
+    PropertyModel? match = _allProperties.firstWhereOrNull(
       (p) => p.id.toLowerCase() == lowerId || p.name.toLowerCase() == lowerId,
     );
 
@@ -322,7 +366,7 @@ class DocumentController extends GetxController {
 
     if (match == null) {
       await fetchProperties();
-      match = properties.firstWhereOrNull(
+      match = _allProperties.firstWhereOrNull(
         (p) => p.id.toLowerCase() == lowerId || p.name.toLowerCase() == lowerId,
       );
     }
@@ -344,7 +388,7 @@ class DocumentController extends GetxController {
     if (selectedProperty.value != null) {
       await openPropertyDocuments(selectedProperty.value!);
     } else {
-      await fetchProperties();
+      await fetchProperties(force: true);
     }
   }
 

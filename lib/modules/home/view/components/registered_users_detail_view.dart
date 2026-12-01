@@ -40,7 +40,7 @@ class RegisteredUsersDetailView extends StatelessWidget {
                 ),
                 const SizedBox(height: 16),
                 ElevatedButton(
-                  onPressed: controller.fetchRegisteredUsers,
+                  onPressed: () => controller.fetchRegisteredUsers(force: true),
                   child: const Text('Retry'),
                 ),
               ],
