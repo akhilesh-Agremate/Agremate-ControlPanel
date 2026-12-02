@@ -482,7 +482,7 @@ class HomeController extends GetxController {
         final status = (item['status'] ?? '').toString();
         final raisedByName =
             (item['raisedByName'] ?? item['createdBy'] ?? '').toString();
-        return {
+            return {
           'id': (item['id'] ?? item['ticketId'] ?? '').toString(),
           'title': (item['title'] ?? item['ticketNumber'] ?? '').toString(),
           'category': (item['category'] ?? '').toString(),
@@ -497,8 +497,8 @@ class HomeController extends GetxController {
             item['closedDate'] ?? item['closedAt'] ?? item['resolvedDate'],
           ),
           'type': 'support',
-        };
-      }).toList();
+            };
+          }).toList();
       supportList.assignAll(supportItems);
       AppLogger.i('HomeController', 'Fetch recent activity success');
     } catch (e) {

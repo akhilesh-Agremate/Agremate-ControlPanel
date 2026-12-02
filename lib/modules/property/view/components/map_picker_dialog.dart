@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:html' as html;
+import 'dart:js' as js;
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -212,11 +213,69 @@ class _MapPickerState extends State<_MapPicker> {
   bool _loading = false;
   late bool _hasPick = widget.initial != null;
   bool _showMobileMap = false;
+  bool _mapsReady = false;
+
+  bool _mapsLoaded() {
+    try {
+      final google = js.context['google'];
+      if (google == null) return false;
+      final maps = google['maps'];
+      if (maps == null) return false;
+      return maps['Map'] != null;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _ensureMapsJs() async {
+    if (_mapsLoaded()) return;
+    final key = (await ConfigService.googleMapsKey()).trim();
+    if (key.isEmpty) {
+      throw Exception('Maps key missing');
+    }
+    if (_mapsLoaded()) return;
+    final existing = html.document.querySelector('script[data-agremate-maps]');
+    if (existing != null) {
+      for (var i = 0; i < 50; i++) {
+        if (_mapsLoaded()) return;
+        await Future.delayed(const Duration(milliseconds: 100));
+      }
+      throw Exception('Maps did not load');
+    }
+    final boot = html.ScriptElement()
+      ..text =
+          'window.agremateMapsReady=function(){window.__agremateMapsReady=1;};';
+    html.document.head?.append(boot);
+    final script = html.ScriptElement()
+      ..async = true
+      ..src =
+          'https://maps.googleapis.com/maps/api/js?key=$key&libraries=marker&callback=agremateMapsReady';
+    script.setAttribute('data-agremate-maps', '1');
+    html.document.head?.append(script);
+    for (var i = 0; i < 50; i++) {
+      if (_mapsLoaded()) return;
+      await Future.delayed(const Duration(milliseconds: 100));
+    }
+    throw Exception('Maps did not load');
+  }
+
+  Future<void> _prepareMaps() async {
+    try {
+      await _ensureMapsJs();
+      _pickerPlaceClicks(false);
+      if (mounted) setState(() => _mapsReady = true);
+    } catch (e) {
+      debugPrint('Maps load failed: $e');
+      if (mounted) {
+        setState(() => _error = 'Map could not be loaded. Please try again.');
+      }
+    }
+  }
 
   @override
   void initState() {
     super.initState();
-    _pickerPlaceClicks(false);
+    _prepareMaps();
     if (widget.initial != null) {
       _reverse(_pos);
     } else {
@@ -602,12 +661,23 @@ class _MapPickerState extends State<_MapPicker> {
         ),
       );
     }
+    if (!_mapsReady) {
+      return const Padding(
+        padding: EdgeInsets.only(top: 14),
+        child: ColoredBox(
+          color: Color(0xFFE8EEF8),
+          child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.only(top: 14),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(16),
         child: Stack(children: [
           GoogleMap(
+            mapId: 'DEMO_MAP_ID',
+            markerType: GoogleMapMarkerType.advancedMarker,
             initialCameraPosition: CameraPosition(target: _pos, zoom: 15),
             onMapCreated: (c) {
               _map = c;
@@ -619,8 +689,8 @@ class _MapPickerState extends State<_MapPicker> {
                       () => EagerGestureRecognizer()),
             },
             markers: _hasPick
-                ? {
-              Marker(
+                ? <Marker>{
+              AdvancedMarker(
                 markerId: const MarkerId('p'),
                 position: _pos,
                 draggable: true,

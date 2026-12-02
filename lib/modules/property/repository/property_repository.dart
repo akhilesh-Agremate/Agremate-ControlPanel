@@ -15,8 +15,12 @@ import 'package:agremate_admin/modules/property/view/components/add_property_pan
 import '../model/amenity_model.dart';
 import 'package:agremate_admin/core/utils/app_logger.dart';
 import 'package:agremate_admin/core/widgets/app_toast.dart';
+import 'package:get_storage/get_storage.dart';
 
 class PropertyRepository {
+  static const _imageDocKey = 'agremate_temp_image_doc_ids';
+  static final Map<String, String> _imageDocIds = {};
+  static var _imageDocIdsLoaded = false;
   Future<List<PropertyModel>> getAllProperties({String? category}) async {
     try {
       if (category != null && category.isNotEmpty) {
@@ -557,7 +561,7 @@ class PropertyRepository {
       'absolutePath',
     ]);
 
-    return {
+    final uploaded = {
       'id': m['id'] ?? m['documentId'] ?? m['documentDetailId'],
       'fileName': m['fileName'] ?? f.name,
       'absolutePath': url,
@@ -569,6 +573,23 @@ class PropertyRepository {
       'isDeletable': true,
       'isCover': m['isCover'] == true,
     };
+    _rememberUploadedImage(uploaded);
+    return uploaded;
+  }
+
+  void _rememberUploadedImage(Map<String, dynamic> image) {
+    final docId = (image['id'] ?? '').toString().trim();
+    if (docId.isEmpty) return;
+    final uploadId = _tempUploadId(_firstUploadText(image, const [
+      'originalUrl',
+      'absolutePath',
+      'thumbnailUrl',
+      'relativePath',
+      'fileUrl',
+      'url',
+    ]));
+    if (uploadId == null || uploadId.toLowerCase() == docId.toLowerCase()) return;
+    _rememberImageDocId(uploadId, docId);
   }
 
   String _firstUploadText(Map m, List<String> keys) {
@@ -909,6 +930,7 @@ class PropertyRepository {
           .toList();
       final amenityIds = selected.map((a) => a['id'].toString()).toList();
 
+      await _resolveTempImageIds(images);
       final rentAmt = (data['rent'] as num?)?.toInt() ?? 0;
       var advAmt = (data['advance'] as num?)?.toInt() ?? 0;
       if (advAmt < rentAmt) advAmt = rentAmt;
@@ -1025,6 +1047,87 @@ class PropertyRepository {
       'uploadedTime': DateTime.now().toUtc().toIso8601String(),
       'isDeletable': true,
     };
+  }
+
+  String? _tempUploadId(String url) {
+    if (!url.toLowerCase().contains('/properties/temp/')) return null;
+    return _idFromMediaUrl(url);
+  }
+
+  void _loadImageDocIds() {
+    if (_imageDocIdsLoaded) return;
+    _imageDocIdsLoaded = true;
+    final raw = GetStorage().read(_imageDocKey);
+    if (raw is! Map) return;
+    raw.forEach((key, value) {
+      final uploadId = key.toString().trim().toLowerCase();
+      final docId = value?.toString().trim() ?? '';
+      if (uploadId.isEmpty || docId.isEmpty) return;
+      _imageDocIds[uploadId] = docId;
+    });
+  }
+
+  void _rememberImageDocId(String uploadId, String docId) {
+    _loadImageDocIds();
+    final key = uploadId.trim().toLowerCase();
+    final value = docId.trim();
+    if (key.isEmpty || value.isEmpty || key == value.toLowerCase()) return;
+    if (_imageDocIds[key] == value) return;
+    _imageDocIds[key] = value;
+    try {
+      GetStorage().write(_imageDocKey, Map<String, String>.from(_imageDocIds));
+    } catch (e) {
+      AppLogger.w('PropertyRepository', 'Could not store image document id: $e');
+    }
+  }
+
+  Future<void> _resolveTempImageIds(List<Map<String, dynamic>> images) async {
+    _loadImageDocIds();
+    final pending = <String>[];
+    var resolved = 0;
+    for (final img in images) {
+      final uploadId = _tempUploadId(_firstUploadText(img, const [
+        'originalUrl',
+        'absolutePath',
+        'thumbnailUrl',
+        'fileUrl',
+        'url',
+        'relativePath',
+      ]));
+      if (uploadId == null) continue;
+      final known = _imageDocIds[uploadId.toLowerCase()];
+      if (known != null && known.isNotEmpty) {
+        img['id'] = known;
+        resolved++;
+        continue;
+      }
+      pending.add(uploadId);
+    }
+    if (pending.isNotEmpty) {
+      final found = await MediaUploadService().documentIdsByUploadId(pending);
+      for (final img in images) {
+        final uploadId = _tempUploadId(_firstUploadText(img, const [
+          'originalUrl',
+          'absolutePath',
+          'thumbnailUrl',
+          'fileUrl',
+          'url',
+          'relativePath',
+        ]));
+        if (uploadId == null) continue;
+        final docId = found[uploadId.toLowerCase()];
+        if (docId == null || docId.isEmpty) continue;
+        img['id'] = docId;
+        _rememberImageDocId(uploadId, docId);
+        resolved++;
+      }
+    }
+    if (resolved > 0) {
+      AppLogger.i(
+        'PropertyRepository',
+        'Resolved temporary image document ids count=$resolved',
+      );
+    }
   }
 
   String? _idFromMediaUrl(String url, {String? propertyId}) {
@@ -1150,6 +1253,7 @@ class PropertyRepository {
             if (item is Map) Map<String, dynamic>.from(item),
       ];
       _ensureImageIds(linkedImageMaps, existing.id);
+      await _resolveTempImageIds(linkedImageMaps);
       final coverId = _applyCover(linkedImageMaps, data['coverIndex']);
 
       final body = <String, dynamic>{

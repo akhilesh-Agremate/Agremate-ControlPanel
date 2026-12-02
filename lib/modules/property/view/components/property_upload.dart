@@ -6,7 +6,7 @@ import 'add_property_panel.dart' show PickedFile;
 
 class PropertyUpload {
   static const int maxPhotos = 15;
-  static const int maxBytes = 2 * 1024 * 1024;
+  static const int maxBytes = 4 * 1024 * 1024;
   static const int serverMaxBytes = 10 * 1024 * 1024;
   static const int maxPixels = 40 * 1000 * 1000;
   static const List<String> imageExtensions = [
@@ -85,7 +85,7 @@ class PropertyUpload {
     if (tooBig.isNotEmpty) {
       AppToast.error(
         imagesOnly
-            ? 'Each image must be 2 MB or less. Too large: ${tooBig.join(', ')}'
+            ? 'Each image must be 4 MB or less. Too large: ${tooBig.join(', ')}'
             : 'Each file must be 10 MB or less. Too large: ${tooBig.join(', ')}',
       );
     }
@@ -120,7 +120,7 @@ class PropertyUpload {
       }
     }
     if (tooBig) {
-      AppToast.error('Maximum allowed file size is 2 MB.');
+      AppToast.error('Maximum allowed file size is 4 MB.');
     }
     return ok;
   }

@@ -151,6 +151,49 @@ class MediaUploadService {
     return _waitUntilReady(uploadedIds, files, completeError, cancelToken);
   }
 
+  Future<Map<String, String>> documentIdsByUploadId(List<String> uploadIds) async {
+    final ids = uploadIds
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet()
+        .toList();
+    if (ids.isEmpty) return {};
+    try {
+      final response = await _postIds(
+        AppEndpoints.mediaUploadStatus,
+        ids,
+        null,
+      );
+      final data = response.data;
+      final result = data is Map ? data['result'] : data;
+      final items = result is List ? result.whereType<Map>() : const <Map>[];
+      final out = <String, String>{};
+      for (final raw in items) {
+        final item = Map<String, dynamic>.from(raw);
+        final uploadId = (item['uploadId'] ?? '').toString().trim();
+        final doc = item['document'] ?? item['documentDetail'] ?? item['file'];
+        var docId = '';
+        if (doc is Map) {
+          docId = (doc['id'] ?? doc['documentId'] ?? doc['documentDetailId'] ?? '')
+              .toString()
+              .trim();
+        }
+        if (docId.isEmpty) {
+          docId = (item['documentId'] ?? item['documentDetailId'] ?? '')
+              .toString()
+              .trim();
+        }
+        if (uploadId.isEmpty || docId.isEmpty) continue;
+        if (docId.toLowerCase() == uploadId.toLowerCase()) continue;
+        out[uploadId.toLowerCase()] = docId;
+      }
+      return out;
+    } catch (e) {
+      AppLogger.w('MediaUpload', 'Temp image document lookup failed: $e');
+      return {};
+    }
+  }
+
   Future<List<Map<String, dynamic>>> _init({
     required String documentCategory,
     String? id,

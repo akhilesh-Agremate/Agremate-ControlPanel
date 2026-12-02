@@ -321,6 +321,7 @@ class PropertyController extends GetxController {
           '${fetched.length - prevCount} new propert${fetched.length - prevCount == 1 ? "y" : "ies"} added',
         );
       }
+      _applyRememberedCovers();
     } catch (_) {
     } finally {
       isRefreshing.value = false;
@@ -367,11 +368,28 @@ class PropertyController extends GetxController {
       AppToast.error('Selected image not found. Please refresh.');
       return;
     }
+    var coverUrl = '';
+    for (var i = 0; i < property.imageIds.length; i++) {
+      if (property.imageIds[i].toLowerCase() == documentId.toLowerCase() &&
+          i < property.images.length) {
+        coverUrl = property.images[i];
+        break;
+      }
+    }
     try {
       await _repository.setCoverImage(property.id, documentId);
       final detail = await _repository.getPropertyById(property.id);
       if (property.isDeleted) detail.isDeleted = true;
+      if (coverUrl.isNotEmpty) {
+        final imgs = List<String>.from(detail.images);
+        imgs.remove(coverUrl);
+        imgs.insert(0, coverUrl);
+        detail.images = imgs;
+        detail.imageUrl = coverUrl;
+      }
       selectedProperty.value = detail;
+      _rememberCover(detail.id, detail.imageUrl ?? coverUrl);
+      _applyRememberedCovers();
       unawaited(refreshProperties());
       AppToast.success('Cover image updated');
     } catch (e) {
@@ -379,16 +397,30 @@ class PropertyController extends GetxController {
     }
   }
 
-  Future<void> deleteProperty(String id) async {
-    if (Get.isRegistered<AuthController>()) {
-      final auth = Get.find<AuthController>();
-      if (auth.isTenant) {
-        AppToast.error(
-          'You do not have permission to delete properties',
-        );
-        return;
-      }
+  final _coverById = <String, String>{};
+
+  void _rememberCover(String id, String url) {
+    final clean = url.trim();
+    if (id.trim().isEmpty || clean.isEmpty) return;
+    _coverById[id.trim().toLowerCase()] = clean;
+  }
+
+  void _applyRememberedCovers() {
+    if (_coverById.isEmpty) return;
+    for (final p in properties) {
+      final url = _coverById[p.id.trim().toLowerCase()];
+      if (url == null || url.isEmpty || p.imageUrl == url) continue;
+      final next = List<String>.from(p.images);
+      next.remove(url);
+      next.insert(0, url);
+      p.images = next;
+      p.imageUrl = url;
     }
+    properties.refresh();
+    filteredProperties.refresh();
+  }
+
+  Future<void> deleteProperty(String id) async {
     try {
       final message = await _repository.deleteProperty(id);
       properties.removeWhere((p) => p.id == id);
@@ -439,6 +471,7 @@ class PropertyController extends GetxController {
     if (selectedProperty.value != null) return;
     if (!Get.isRegistered<NavigationController>()) return;
     final id = Get.find<NavigationController>().propertyDetailId;
+      _applyRememberedCovers();
     if (id == null || id.isEmpty) return;
     PropertyModel? match;
     for (final p in properties) {

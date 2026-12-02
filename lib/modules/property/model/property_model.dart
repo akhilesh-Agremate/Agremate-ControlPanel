@@ -56,9 +56,9 @@ class PropertyModel {
   final double? squareFeetArea;
   final String? description;
   final List<dynamic> documents;
-  final List<String> images;
-  final List<String> imageIds;
-  final String? imageUrl;
+  List<String> images;
+  List<String> imageIds;
+  String? imageUrl;
   final String city;
   final String landlordId;
   String landlordName;
@@ -287,9 +287,17 @@ class PropertyModel {
           }
         }
       }
-      if (thumbnailUrl.isNotEmpty && !images.contains(thumbnailUrl)) {
-        images.insert(0, thumbnailUrl);
-        imageIds.insert(0, imageIds.isNotEmpty ? imageIds.first : '');
+      if (thumbnailUrl.isNotEmpty) {
+        final at = images.indexOf(thumbnailUrl);
+        if (at > 0) {
+          images.removeAt(at);
+          final id = at < imageIds.length ? imageIds.removeAt(at) : '';
+          images.insert(0, thumbnailUrl);
+          imageIds.insert(0, id);
+        } else if (at < 0) {
+          images.insert(0, thumbnailUrl);
+          imageIds.insert(0, '');
+        }
       }
       final rentInfoObj = json['rentInfo'];
       final rentRange = rentInfoObj is Map

@@ -92,6 +92,8 @@ class _CreatePropertyDraft {
   List<PickedFile> photos = [];
   List<PickedFile> documents = [];
   int coverIndex = 0;
+  List<Map<String, dynamic>> added = [];
+  int? editingIndex;
 }
 
 class AddPropertyPanel extends StatefulWidget {
@@ -136,7 +138,6 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
   final latC = TextEditingController();
   final lngC = TextEditingController();
   double? latitude, longitude;
-  int _coordLookup = 0;
 
   late final PropertyController _pc = Get.find<PropertyController>();
   String? _bhkCode;
@@ -147,7 +148,7 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
 
   final advanceC = TextEditingController();
   final rentC = TextEditingController();
-  int? paymentDate;
+  int? paymentDate = 3;
   bool hasTenant = false;
   final tenantNameC = TextEditingController();
   final tenantPhoneC = TextEditingController();
@@ -169,8 +170,12 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
   final List<PickedFile> photos = [];
   final List<PickedFile> documents = [];
   static const int _maxDocs = 5;
+  static const int _maxAtOnce = 10;
 
+  bool _defaultAmenitiesSet = false;
   bool _submitting = false;
+  final List<Map<String, dynamic>> _added = [];
+  int? _editingIndex;
   bool _reading = false;
   bool _draftCleared = false;
   bool _locationAuto = false;
@@ -204,6 +209,7 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
         if (_CreatePropertyDraft.saved != null) {
           await _askResume();
         }
+        if (mounted) setState(_selectDefaultAmenities);
         if (!mounted || addressC.text.trim().isNotEmpty) return;
         final place = await fetchCurrentAddress();
         if (!mounted || place == null || addressC.text.trim().isNotEmpty) return;
@@ -224,6 +230,7 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
   }
 
   bool _hasEnteredData() {
+    if (_added.isNotEmpty) return true;
     if (nameC.text.trim().isNotEmpty) return true;
     if (descC.text.trim().isNotEmpty) return true;
     if (doorC.text.trim().isNotEmpty) return true;
@@ -263,6 +270,7 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
   }
 
   bool _draftHasRealData(_CreatePropertyDraft d) {
+    if (d.added.isNotEmpty) return true;
     if (d.name.trim().isNotEmpty) return true;
     if (d.desc.trim().isNotEmpty) return true;
     if (d.door.trim().isNotEmpty) return true;
@@ -344,17 +352,20 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
     d.photos = List<PickedFile>.from(photos);
     d.documents = List<PickedFile>.from(documents);
     d.coverIndex = coverIndex;
+    d.added = [for (final item in _added) _copyAddedItem(item)];
+    d.editingIndex = _editingIndex;
     _CreatePropertyDraft.saved = d;
     _writeStoredDraft(d);
   }
 
-  List<Map<String, String>> _filesToStore(List<PickedFile> files) {
+  List<Map<String, dynamic>> _filesToStore(List<PickedFile> files) {
     return files
         .map(
-          (f) => {
+          (f) => <String, dynamic>{
             'name': f.name,
             'ext': f.extension ?? '',
             'b': base64Encode(f.bytes),
+            if (f.uploaded != null) 'uploaded': f.uploaded,
           },
         )
         .toList();
@@ -364,15 +375,21 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
     final out = <PickedFile>[];
     if (raw is! List) return out;
     for (final item in raw) {
+      if (item is PickedFile) {
+        out.add(_copyPicked(item));
+        continue;
+      }
       if (item is! Map) continue;
       try {
-        out.add(
-          PickedFile(
-            name: item['name']?.toString() ?? 'file',
-            extension: item['ext']?.toString(),
-            bytes: base64Decode(item['b']?.toString() ?? ''),
-          ),
+        final file = PickedFile(
+          name: item['name']?.toString() ?? 'file',
+          extension: item['ext']?.toString(),
+          bytes: base64Decode(item['b']?.toString() ?? ''),
         );
+        if (item['uploaded'] is Map) {
+          file.uploaded = Map<String, dynamic>.from(item['uploaded'] as Map);
+        }
+        out.add(file);
       } catch (_) {}
     }
     return out;
@@ -418,16 +435,77 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
       'coverIndex': d.coverIndex,
       'photos': _filesToStore(d.photos),
       'documents': _filesToStore(d.documents),
+      'added': [for (final item in d.added) _addedToStore(item)],
+      'editingIndex': d.editingIndex,
     };
     try {
       html.window.localStorage[_draftKey] = jsonEncode(map);
     } catch (_) {
       map['photos'] = [];
       map['documents'] = [];
+      final added = map['added'];
+      if (added is List) {
+        for (final item in added) {
+          if (item is Map) {
+            item['photos'] = [];
+            item['documents'] = [];
+          }
+        }
+      }
       try {
         html.window.localStorage[_draftKey] = jsonEncode(map);
       } catch (_) {}
     }
+  }
+
+  Map<String, dynamic> _addedToStore(Map<String, dynamic> data) {
+    final map = <String, dynamic>{};
+    for (final key in data.keys) {
+      if (key == 'photos' || key == 'documents' || key == 'onUploadUi') {
+        continue;
+      }
+      map[key] = data[key];
+    }
+    map['photos'] = _filesToStore(_onlyPicked(data['photos']));
+    map['documents'] = _filesToStore(_onlyPicked(data['documents']));
+    return map;
+  }
+
+  Map<String, dynamic> _copyAddedItem(Map<String, dynamic> data) {
+    final map = <String, dynamic>{};
+    for (final key in data.keys) {
+      if (key == 'photos' || key == 'documents' || key == 'onUploadUi') {
+        continue;
+      }
+      map[key] = data[key];
+    }
+    map['photos'] = [for (final f in _onlyPicked(data['photos'])) _copyPicked(f)];
+    map['documents'] = [
+      for (final f in _onlyPicked(data['documents'])) _copyPicked(f),
+    ];
+    return map;
+  }
+
+  List<PickedFile> _onlyPicked(dynamic raw) {
+    final out = <PickedFile>[];
+    if (raw is! List) return out;
+    for (final item in raw) {
+      if (item is PickedFile) out.add(item);
+    }
+    return out;
+  }
+
+  List<Map<String, dynamic>> _addedFromStore(dynamic raw) {
+    final out = <Map<String, dynamic>>[];
+    if (raw is! List) return out;
+    for (final item in raw) {
+      if (item is! Map) continue;
+      final data = Map<String, dynamic>.from(item);
+      data['photos'] = _filesFromStore(item['photos']);
+      data['documents'] = _filesFromStore(item['documents']);
+      out.add(data);
+    }
+    return out;
   }
 
   void _loadStoredDraft() {
@@ -476,6 +554,8 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
       d.coverIndex = (m['coverIndex'] as num?)?.toInt() ?? 0;
       d.photos = _filesFromStore(m['photos']);
       d.documents = _filesFromStore(m['documents']);
+      d.added = _addedFromStore(m['added']);
+      d.editingIndex = (m['editingIndex'] as num?)?.toInt();
       _CreatePropertyDraft.saved = d;
     } catch (_) {}
   }
@@ -508,7 +588,7 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
     _bhkTouched = d.bhkTouched;
     advanceC.text = d.advance;
     rentC.text = d.rent;
-    paymentDate = d.paymentDate;
+    if (d.paymentDate != null) paymentDate = d.paymentDate;
     hasTenant = d.hasTenant;
     tenantNameC.text = d.tenantName;
     tenantPhoneC.text = d.tenantPhone;
@@ -528,6 +608,7 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
     selectedAmenityIds
       ..clear()
       ..addAll(d.amenityIds);
+    _defaultAmenitiesSet = true;
     poolFromC.text = d.poolFrom;
     poolToC.text = d.poolTo;
     poolCommentC.text = d.poolComment;
@@ -536,11 +617,19 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
     gymCommentC.text = d.gymComment;
     photos
       ..clear()
-      ..addAll(d.photos);
+      ..addAll(_filesFromStore(d.photos));
     documents
       ..clear()
-      ..addAll(d.documents);
+      ..addAll(_filesFromStore(d.documents));
     coverIndex = d.coverIndex;
+    _added
+      ..clear()
+      ..addAll(_addedFromStore(d.added));
+    _editingIndex = d.editingIndex;
+    if (_editingIndex != null &&
+        (_editingIndex! < 0 || _editingIndex! >= _added.length)) {
+      _editingIndex = null;
+    }
   }
 
   Future<void> _askResume() async {
@@ -591,6 +680,8 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
           (old.amenityOptions.isEmpty || selectedAmenityIds.isEmpty)) {
         _prefillAmenities();
       }
+    } else {
+      _selectDefaultAmenities();
     }
   }
 
@@ -764,7 +855,7 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
     rentC.text = _fmtAmount(rentVal);
 
     final d = (raw['rentPaymentDate'] as num?)?.toInt();
-    if (d != null && d >= 1 && d <= 30) paymentDate = d;
+    paymentDate = (d != null && d >= 1 && d <= 30) ? d : null;
 
     final tenantObj =
         raw['tenant'] is Map
@@ -866,6 +957,29 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
           'absolutePath': doc,
         });
       }
+    }
+  }
+
+  void _selectDefaultAmenities() {
+    if (_isEdit || _defaultAmenitiesSet || widget.amenityOptions.isEmpty) {
+      return;
+    }
+    _defaultAmenitiesSet = true;
+    const names = [
+      '24/7watersupply',
+      'bikeparking',
+      'geyser',
+      'modularkitchen',
+      'semifurnished',
+      'wifi',
+    ];
+    for (final a in widget.amenityOptions) {
+      final name = a.name
+          .trim()
+          .toLowerCase()
+          .replaceAll(' ', '')
+          .replaceAll('-', '');
+      if (names.contains(name)) selectedAmenityIds.add(a.id);
     }
   }
 
@@ -1124,50 +1238,6 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
     lngC.text = lng == null ? '' : lng.toString();
   }
 
-  void _onCoordTyped(String _) {
-    final token = ++_coordLookup;
-    Future.delayed(const Duration(milliseconds: 700), () {
-      if (!mounted || token != _coordLookup) return;
-      _fillAddressFromCoords(token);
-    });
-  }
-
-  Future<void> _fillAddressFromCoords(int token) async {
-    final latText = latC.text.trim();
-    final lngText = lngC.text.trim();
-    if (latText.isEmpty || lngText.isEmpty) return;
-    if (latText.endsWith('.') ||
-        latText.endsWith('-') ||
-        lngText.endsWith('.') ||
-        lngText.endsWith('-')) {
-      return;
-    }
-    final lat = double.tryParse(latText);
-    final lng = double.tryParse(lngText);
-    if (lat == null ||
-        lng == null ||
-        lat < -90 ||
-        lat > 90 ||
-        lng < -180 ||
-        lng > 180) {
-      AppToast.error('Enter a valid latitude and longitude.');
-      return;
-    }
-    final place = await addressFromCoordinates(lat, lng);
-    if (!mounted || token != _coordLookup) return;
-    if (place == null) {
-      AppToast.error('No address found for these coordinates.');
-      return;
-    }
-    setState(() {
-      _locationAuto = false;
-      _descCity = place.city;
-      latitude = lat;
-      longitude = lng;
-      addressC.text = place.address;
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     return Stack(
@@ -1243,6 +1313,30 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
       child: const Text('Cancel'),
     );
 
+    final updateBtn = OutlinedButton(
+      onPressed: _submitting || _reading ? null : _updatePending,
+      style: OutlinedButton.styleFrom(
+        shape: const StadiumBorder(),
+        padding: EdgeInsets.symmetric(
+          horizontal: mobile ? 14 : 18,
+          vertical: mobile ? 12 : 14,
+        ),
+      ),
+      child: const Text('Update'),
+    );
+
+    final addBtn = OutlinedButton(
+      onPressed: _submitting || _reading ? null : _addAnother,
+      style: OutlinedButton.styleFrom(
+        shape: const StadiumBorder(),
+        padding: EdgeInsets.symmetric(
+          horizontal: mobile ? 14 : 18,
+          vertical: mobile ? 12 : 14,
+        ),
+      ),
+      child: const Text('Add another'),
+    );
+
     final submitBtn = ElevatedButton(
       onPressed: _submitting || _reading ? null : _submit,
       style: ElevatedButton.styleFrom(
@@ -1301,11 +1395,14 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
                   const SizedBox(height: 6),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
+                    child: Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 10,
+                      runSpacing: 8,
                       children: [
+                        if (!_isEdit && _editingIndex != null) updateBtn,
+                        if (!_isEdit) addBtn,
                         cancelBtn,
-                        const SizedBox(width: 10),
                         submitBtn,
                       ],
                     ),
@@ -1323,6 +1420,14 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
                   ),
                   const SizedBox(width: 8),
                   Expanded(child: title),
+                  if (!_isEdit && _editingIndex != null) ...[
+                    updateBtn,
+                    const SizedBox(width: 12),
+                  ],
+                  if (!_isEdit) ...[
+                    addBtn,
+                    const SizedBox(width: 12),
+                  ],
                   cancelBtn,
                   const SizedBox(width: 12),
                   submitBtn,
@@ -1331,26 +1436,351 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
     );
   }
 
-  Future<void> _submit() async {
+  bool _propertyStarted() {
+    if (nameC.text.trim().isNotEmpty) return true;
+    if (descC.text.trim().isNotEmpty) return true;
+    if (doorC.text.trim().isNotEmpty) return true;
+    if (floorC.text.trim().isNotEmpty) return true;
+    if (carpetC.text.trim().isNotEmpty) return true;
+    if (builtUpC.text.trim().isNotEmpty) return true;
+    if (addressC.text.trim().isNotEmpty) return true;
+    if (latitude != null || longitude != null) return true;
+    if (_bhkTouched && (_bhkCode ?? '').isNotEmpty) return true;
+    if (advanceC.text.trim().isNotEmpty) return true;
+    if (rentC.text.trim().isNotEmpty) return true;
+    if (paymentDate != null) return true;
+    if (hasTenant) return true;
+    if (tenantNameC.text.trim().isNotEmpty) return true;
+    if (photos.isNotEmpty || documents.isNotEmpty) return true;
+    if (selectedFeatures.isNotEmpty || selectedAmenityIds.isNotEmpty) {
+      return true;
+    }
+    if (bedrooms != null ||
+        bathrooms != null ||
+        kitchens != null ||
+        builtYear != null) {
+      return true;
+    }
+    return false;
+  }
+
+  bool _validateCurrent() {
     if (!_formKey.currentState!.validate()) {
       AppToast.error('Please fix the highlighted fields.');
-      return;
+      return false;
     }
     if (photos.isEmpty && existingPhotoUrls.isEmpty) {
       AppToast.error('Please upload at least one property image.');
-      return;
+      return false;
     }
     if (existingPhotoUrls.isEmpty &&
         photos.every((f) => (f.uploaded?['id'] ?? '').toString().isEmpty)) {
       AppToast.error('Please wait until at least one photo finishes uploading.');
-      return;
+      return false;
     }
     if (_bhkSelected == null) {
       AppToast.error('BHK type is required.');
+      return false;
+    }
+    return true;
+  }
+
+  PickedFile _copyPicked(PickedFile f) {
+    final copy = PickedFile(
+      name: f.name,
+      extension: f.extension,
+      bytes: f.bytes,
+    );
+    if (f.uploaded != null) {
+      copy.uploaded = Map<String, dynamic>.from(f.uploaded!);
+    }
+    return copy;
+  }
+
+  Map<String, dynamic> _pendingCopy() {
+    final data = _collectData();
+    data['photos'] = [for (final f in photos) _copyPicked(f)];
+    data['documents'] = [for (final f in documents) _copyPicked(f)];
+    return data;
+  }
+
+  void _addAnother() {
+    if (_added.length >= _maxAtOnce) {
+      AppToast.error('You can create only 10 properties at a time.');
+      return;
+    }
+    if (!_validateCurrent()) return;
+    setState(() {
+      _added.add(_pendingCopy());
+      _editingIndex = null;
+    });
+    AppToast.success(
+      'Property added. Details are kept — change what you need for the next one.',
+    );
+  }
+
+  void _openPending(int i) {
+    if (_submitting || i < 0 || i >= _added.length || _editingIndex == i) {
+      return;
+    }
+    setState(() {
+      _editingIndex = i;
+      _fillPending(_added[i]);
+    });
+  }
+
+  void _updatePending() {
+    final i = _editingIndex;
+    if (i == null || i < 0 || i >= _added.length) return;
+    if (!_validateCurrent()) return;
+    setState(() => _added[i] = _pendingCopy());
+    AppToast.success('Property updated.');
+  }
+
+  void _removePending(int i) {
+    setState(() {
+      _added.removeAt(i);
+      if (_editingIndex == i) {
+        _editingIndex = null;
+      } else if (_editingIndex != null && i < _editingIndex!) {
+        _editingIndex = _editingIndex! - 1;
+      }
+    });
+  }
+
+  void _fillPending(Map<String, dynamic> data) {
+    _writingDesc = true;
+    nameC.text = (data['name'] ?? '').toString();
+    descC.text = (data['description'] ?? '').toString();
+    doorC.text = (data['doorNumber'] ?? '').toString();
+    floorC.text = (data['floorNumber'] ?? '').toString();
+    addressC.text = (data['address'] ?? '').toString();
+    carpetC.text = _fmtArea(_numOrNull(data['carpetArea']));
+    builtUpC.text = _fmtArea(_numOrNull(data['squareFeetArea']));
+    advanceC.text = _fmtAmount(_numOrNull(data['advance']) ?? 0);
+    rentC.text = _fmtAmount(_numOrNull(data['rent']) ?? 0);
+
+    final landlord = data['landlord'] is Map
+        ? Map<String, dynamic>.from(data['landlord'])
+        : <String, dynamic>{};
+    landlordNameC.text = (landlord['name'] ?? '').toString();
+    landlordPhoneC.text = (landlord['phone'] ?? '').toString();
+    landlordEmailC.text = (landlord['email'] ?? '').toString();
+
+    latitude = _numOrNull(data['latitude'])?.toDouble();
+    longitude = _numOrNull(data['longitude'])?.toDouble();
+    latC.text = latitude == null ? '' : latitude.toString();
+    lngC.text = longitude == null ? '' : longitude.toString();
+    _locationAuto = false;
+
+    _bhkTouched = true;
+    final bhk = data['bhkType']?.toString() ?? '';
+    _bhkCode = bhk.isEmpty ? null : bhk;
+    _savedBhk = _bhkCode;
+
+    final pay = _numOrNull(data['rentPaymentDate'])?.toInt();
+    paymentDate = (pay == null || pay <= 0) ? null : pay;
+
+    final features = data['features'] is Map
+        ? Map<String, dynamic>.from(data['features'])
+        : <String, dynamic>{};
+    selectedFeatures.clear();
+    bedrooms = null;
+    bathrooms = null;
+    kitchens = null;
+    builtYear = null;
+    if (features.containsKey('bedrooms')) {
+      selectedFeatures.add('Bedrooms');
+      bedrooms = _numOrNull(features['bedrooms'])?.toInt();
+    }
+    if (features.containsKey('bathrooms')) {
+      selectedFeatures.add('Bathrooms');
+      bathrooms = _numOrNull(features['bathrooms'])?.toInt();
+    }
+    if (features.containsKey('kitchens')) {
+      selectedFeatures.add('Kitchen');
+      kitchens = _numOrNull(features['kitchens'])?.toInt();
+    }
+    if (features.containsKey('builtYear')) {
+      selectedFeatures.add('Built Year');
+      builtYear = _numOrNull(features['builtYear'])?.toInt();
+    }
+
+    selectedAmenityIds.clear();
+    final amenities = data['amenities'] as List? ?? [];
+    for (final a in amenities) {
+      if (a is Map && a['id'] != null) {
+        selectedAmenityIds.add(a['id'].toString());
+      }
+    }
+    final pool = data['pool'];
+    poolFromC.text = pool is Map ? (pool['from'] ?? '').toString() : '';
+    poolToC.text = pool is Map ? (pool['to'] ?? '').toString() : '';
+    poolCommentC.text = pool is Map ? (pool['comment'] ?? '').toString() : '';
+    final gym = data['gym'];
+    gymFromC.text = gym is Map ? (gym['from'] ?? '').toString() : '';
+    gymToC.text = gym is Map ? (gym['to'] ?? '').toString() : '';
+    gymCommentC.text = gym is Map ? (gym['comment'] ?? '').toString() : '';
+
+    final tenant = data['tenant'];
+    if (tenant is Map) {
+      hasTenant = true;
+      tenantNameC.text = (tenant['name'] ?? '').toString();
+      tenantPhoneC.text = (tenant['phone'] ?? '').toString();
+      tenantEmailC.text = (tenant['email'] ?? '').toString();
+      _startDate = DateTime.tryParse((tenant['startDate'] ?? '').toString());
+      startDateC.text = _startDate == null
+          ? ''
+          : DateFormat('dd/MMM/yyyy').format(_startDate!).toUpperCase();
+    } else {
+      hasTenant = false;
+      tenantNameC.clear();
+      tenantPhoneC.clear();
+      tenantEmailC.clear();
+      startDateC.clear();
+      _startDate = null;
+    }
+
+    photos
+      ..clear()
+      ..addAll([
+        for (final f in (data['photos'] as List? ?? []))
+          if (f is PickedFile) _copyPicked(f),
+      ]);
+    documents
+      ..clear()
+      ..addAll([
+        for (final f in (data['documents'] as List? ?? []))
+          if (f is PickedFile) _copyPicked(f),
+      ]);
+    coverIndex = _numOrNull(data['coverIndex'])?.toInt() ?? 0;
+    existingPhotoUrls
+      ..clear()
+      ..addAll([
+        for (final u in (data['existingImages'] as List? ?? [])) u.toString(),
+      ]);
+    existingPhotoIds
+      ..clear()
+      ..addAll([
+        for (final u in (data['existingImageIds'] as List? ?? [])) u.toString(),
+      ]);
+    existingDocs
+      ..clear()
+      ..addAll([
+        for (final d in (data['existingDocuments'] as List? ?? []))
+          if (d is Map) Map<String, dynamic>.from(d),
+      ]);
+    _writingDesc = false;
+    _descManual = descC.text.trim().isNotEmpty;
+  }
+
+  Future<void> _submit() async {
+    final photosBusy = photos.any((f) => f.uploading);
+    final docsBusy = documents.any((f) => f.uploading);
+    if (photosBusy || docsBusy) {
+      final message = photosBusy && docsBusy
+          ? 'Property image and document upload is in progress. Please wait until it completes.'
+          : photosBusy
+              ? 'Property image upload is in progress. Please wait until it completes.'
+              : 'Document upload is in progress. Please wait until it completes.';
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Text('Upload in progress'),
+          content: Text(message),
+          actions: [
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primaryBlue,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    if (_isEdit || _added.isEmpty) {
+      await _submitSingle();
       return;
     }
 
-    final data = <String, dynamic>{
+    if (_editingIndex != null) {
+      if (!_validateCurrent()) return;
+      final i = _editingIndex!;
+      if (i >= 0 && i < _added.length) {
+        _added[i] = _pendingCopy();
+      }
+    }
+
+    final batch = <Map<String, dynamic>>[..._added];
+    final includeCurrent =
+        _editingIndex == null && _propertyStarted() && _added.length < _maxAtOnce;
+    if (includeCurrent) {
+      if (!_validateCurrent()) return;
+      batch.add(_collectData());
+    }
+    if (batch.length > _maxAtOnce) {
+      AppToast.error('You can create only 10 properties at a time.');
+      return;
+    }
+
+    setState(() => _submitting = true);
+    var done = 0;
+    try {
+      for (final data in batch) {
+        if (!mounted) return;
+        PropertyUpload.listen(data, () => mounted, context);
+        data['onUploadUi'] = () {
+          if (mounted) setState(() {});
+        };
+        await widget.onSubmit(data);
+        done++;
+      }
+      _dropDraft();
+      widget.onBack();
+    } catch (e) {
+      if (done > 0) {
+        final queuedDone = done > _added.length ? _added.length : done;
+        _added.removeRange(0, queuedDone);
+      }
+      final msg = e.toString().replaceFirst('Exception: ', '');
+      AppToast.error(
+        done == 0
+            ? 'Failed to create property: $msg'
+            : 'Property ${done + 1} was not created. The earlier ones were saved.',
+      );
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  Future<void> _submitSingle() async {
+    if (!_validateCurrent()) return;
+
+    final data = _collectData();
+    setState(() => _submitting = true);
+    PropertyUpload.listen(data, () => mounted, context);
+    data['onUploadUi'] = () {
+      if (mounted) setState(() {});
+    };
+    try {
+      await widget.onSubmit(data);
+      if (!_isEdit) _dropDraft();
+      widget.onBack();
+    } catch (e) {
+      AppToast.error('Failed to ${_isEdit ? 'update' : 'create'} property: $e');
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  Map<String, dynamic> _collectData() {
+    return <String, dynamic>{
       'name': nameC.text.trim(),
       'description': descC.text.trim(),
       'landlord': {
@@ -1399,31 +1829,76 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
                   ? null
                   : DateFormat('yyyy-MM-dd').format(_startDate!),
         },
-      'photos': photos,
-      'documents': documents,
+      'photos': List<PickedFile>.from(photos),
+      'documents': List<PickedFile>.from(documents),
       'coverIndex': coverIndex,
       'existingImages': List<String>.from(existingPhotoUrls),
       'existingImageIds': List<String>.from(existingPhotoIds),
-      'existingDocuments': existingDocs,
+      'existingDocuments': List<Map<String, dynamic>>.from(existingDocs),
     };
-
-    setState(() => _submitting = true);
-    PropertyUpload.listen(data, () => mounted, context);
-    data['onUploadUi'] = () {
-      if (mounted) setState(() {});
-    };
-    try {
-      await widget.onSubmit(data);
-      if (!_isEdit) _dropDraft();
-      widget.onBack();
-    } catch (e) {
-      AppToast.error('Failed to ${_isEdit ? 'update' : 'create'} property: $e');
-    } finally {
-      if (mounted) setState(() => _submitting = false);
-    }
   }
 
   List<Widget> _leftColumn() => [
+    if (!_isEdit && _added.isNotEmpty)
+      _card(
+        icon: Icons.apartment_outlined,
+        title: 'Properties to create (${_added.length})',
+        child: Column(
+          children: [
+            for (var i = 0; i < _added.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Material(
+                  color: _editingIndex == i
+                      ? AppColors.lightBlue
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: _submitting ? null : () => _openPending(i),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 6,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  (_added[i]['name'] ?? 'Property').toString(),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  (_added[i]['address'] ?? '').toString(),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.grey,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: _submitting ? null : () => _removePending(i),
+                        icon: const Icon(Icons.close, size: 18),
+                        tooltip: 'Remove',
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
     if (_showLandlordSection)
       _card(
         icon: Icons.person_pin_outlined,
@@ -1540,6 +2015,26 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
                             .where((e) => e['name'] == v)
                             .map((e) => e['code'].toString())
                             .firstOrNull;
+                        final picked = list
+                            .where((e) => e['name'] == v)
+                            .firstOrNull;
+                        final label =
+                            '${_bhkCode ?? ''} ${v ?? ''}'
+                                .replaceAll(RegExp(r'[\s\-_]+'), '')
+                                .toUpperCase();
+                        var count = int.tryParse('${picked?['bedrooms']}');
+                        if (count == null || count <= 0) {
+                          final n = RegExp(r'(\d+)').firstMatch(label);
+                          count = n == null ? null : int.tryParse(n.group(1)!);
+                        }
+                        if (count != null && count > 0) {
+                          selectedFeatures.add('Bedrooms');
+                          selectedFeatures.add('Bathrooms');
+                          selectedFeatures.add('Kitchen');
+                          bedrooms = count;
+                          bathrooms = count;
+                          kitchens = count;
+                        }
                       });
                       _scheduleDescription();
                     },
@@ -1601,42 +2096,6 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
             ],
           ),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _field(
-                  'Latitude',
-                  'e.g. 12.9716',
-                  latC,
-                  keyboard: const TextInputType.numberWithOptions(
-                    decimal: true,
-                    signed: true,
-                  ),
-                  formatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'^-?\d*\.?\d*')),
-                  ],
-                  onChanged: _onCoordTyped,
-                ),
-              ),
-              SizedBox(width: Responsive.isMobile(context) ? 12 : 20),
-              Expanded(
-                child: _field(
-                  'Longitude',
-                  'e.g. 77.5946',
-                  lngC,
-                  keyboard: const TextInputType.numberWithOptions(
-                    decimal: true,
-                    signed: true,
-                  ),
-                  formatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'^-?\d*\.?\d*')),
-                  ],
-                  onChanged: _onCoordTyped,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
           _field(
             _mark('Property Address'),
             'Full address including flat no., building, street',
@@ -1695,12 +2154,14 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
                   ) {
                     final key = f.featureKey!;
                     return _chip(f.name, selectedFeatures.contains(key), (v) {
-                      setState(
-                        () =>
-                            v
-                                ? selectedFeatures.add(key)
-                                : selectedFeatures.remove(key),
-                      );
+                      setState(() {
+                        if (v) {
+                          selectedFeatures.add(key);
+                        } else {
+                          selectedFeatures.remove(key);
+                          if (key == 'Built Year') builtYear = null;
+                        }
+                      });
                     });
                   }).toList(),
             ),
@@ -1717,6 +2178,7 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
                       bedrooms,
                       List.generate(10, (i) => i + 1),
                       (v) => setState(() => bedrooms = v),
+                      canClear: true,
                     ),
                   ),
                 if (selectedFeatures.contains('Bedrooms') &&
@@ -1729,6 +2191,7 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
                       bathrooms,
                       List.generate(10, (i) => i + 1),
                       (v) => setState(() => bathrooms = v),
+                      canClear: true,
                     ),
                   ),
               ],
@@ -1747,6 +2210,7 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
                       kitchens,
                       List.generate(5, (i) => i + 1),
                       (v) => setState(() => kitchens = v),
+                      canClear: true,
                     ),
                   ),
                 if (selectedFeatures.contains('Kitchen') &&
@@ -1791,25 +2255,53 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
             Wrap(
               spacing: 10,
               runSpacing: 10,
-              children:
-                  widget.amenityOptions.map((a) {
-                    final chip = _chip(
-                      a.name,
-                      selectedAmenityIds.contains(a.id),
-                      (v) {
-                        setState(
-                          () =>
-                              v
-                                  ? selectedAmenityIds.add(a.id)
-                                  : selectedAmenityIds.remove(a.id),
-                        );
-                        _scheduleDescription();
-                      },
-                    );
-                    return a.description.isEmpty
-                        ? chip
-                        : Tooltip(message: a.description, child: chip);
-                  }).toList(),
+              children: () {
+                const firstNames = [
+                  '24/7watersupply',
+                  'bikeparking',
+                  'geyser',
+                  'modularkitchen',
+                  'semifurnished',
+                  'wifi',
+                ];
+                String keyOf(AmenityModel a) => a.name
+                    .trim()
+                    .toLowerCase()
+                    .replaceAll(' ', '')
+                    .replaceAll('-', '');
+                final first = <AmenityModel>[];
+                final rest = <AmenityModel>[];
+                for (final a in widget.amenityOptions) {
+                  if (firstNames.contains(keyOf(a))) {
+                    first.add(a);
+                  } else {
+                    rest.add(a);
+                  }
+                }
+                first.sort(
+                  (a, b) => firstNames
+                      .indexOf(keyOf(a))
+                      .compareTo(firstNames.indexOf(keyOf(b))),
+                );
+                return [...first, ...rest].map((a) {
+                  final chip = _chip(
+                    a.name,
+                    selectedAmenityIds.contains(a.id),
+                    (v) {
+                      setState(
+                        () =>
+                            v
+                                ? selectedAmenityIds.add(a.id)
+                                : selectedAmenityIds.remove(a.id),
+                      );
+                      _scheduleDescription();
+                    },
+                  );
+                  return a.description.isEmpty
+                      ? chip
+                      : Tooltip(message: a.description, child: chip);
+                }).toList();
+              }(),
             ),
           if (_poolOn)
             _timingBlock(
@@ -1834,21 +2326,6 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
             children: [
               Expanded(
                 child: _field(
-                  _mark('Advance'),
-                  'advance',
-                  advanceC,
-                  fieldKey: _advanceFieldKey,
-                  prefix: '₹ ',
-                  keyboard: TextInputType.number,
-                  formatters: [_IndianAmountFormatter()],
-                  validator: _advanceValidator,
-                  checkWhileTyping: true,
-                  errorMaxLines: 2,
-                ),
-              ),
-              SizedBox(width: Responsive.isMobile(context) ? 12 : 20),
-              Expanded(
-                child: _field(
                   _mark('Rent'),
                   'Rent',
                   rentC,
@@ -1861,6 +2338,21 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
                       _advanceFieldKey.currentState?.validate();
                     }
                   },
+                ),
+              ),
+              SizedBox(width: Responsive.isMobile(context) ? 12 : 20),
+              Expanded(
+                child: _field(
+                  _mark('Advance'),
+                  'advance',
+                  advanceC,
+                  fieldKey: _advanceFieldKey,
+                  prefix: '₹ ',
+                  keyboard: TextInputType.number,
+                  formatters: [_IndianAmountFormatter()],
+                  validator: _advanceValidator,
+                  checkWhileTyping: true,
+                  errorMaxLines: 2,
                 ),
               ),
             ],
@@ -2378,9 +2870,23 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
     ValueChanged<T?> onChanged, {
     String hint = 'Select',
     double? height,
+    bool canClear = false,
   }) {
     final list =
         (value != null && !items.contains(value)) ? [...items, value] : items;
+    final menu = <DropdownMenuItem<T>>[
+      if (canClear && value != null)
+        DropdownMenuItem<T>(
+          value: 0 as T,
+          child: const Text('Clear', style: TextStyle(fontSize: 14)),
+        ),
+      ...list.map(
+        (e) => DropdownMenuItem<T>(
+          value: e,
+          child: Text('$e', style: const TextStyle(fontSize: 14)),
+        ),
+      ),
+    ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2410,19 +2916,14 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
               isExpanded: true,
               isDense: height != null,
               menuMaxHeight: 220,
-              items:
-                  list
-                      .map(
-                        (e) => DropdownMenuItem<T>(
-                          value: e,
-                          child: Text(
-                            '$e',
-                            style: const TextStyle(fontSize: 14),
-                          ),
-                        ),
-                      )
-                      .toList(),
-              onChanged: onChanged,
+              items: menu,
+              onChanged: (picked) {
+                if (canClear && picked is int && picked == 0) {
+                  onChanged(null);
+                  return;
+                }
+                onChanged(picked);
+              },
             ),
           ),
         ),

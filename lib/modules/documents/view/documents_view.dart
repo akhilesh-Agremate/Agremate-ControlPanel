@@ -278,55 +278,43 @@ class _DocumentPropertyCard extends StatelessWidget {
             child: SizedBox(
               height: _cardHeight,
               width: double.infinity,
-              child: Stack(
-                fit: StackFit.expand,
+              child: Column(
                 children: [
-                  if (hasImage)
-                    _greyPhoto(
-                      WebNetworkImage(
-                        url: imageUrl,
-                        fit: BoxFit.cover,
-                        grey: prop.isDeleted,
-                        errorWidget: (_) => _placeholder(),
-                      ),
-                    )
-                  else
-                    _greyPhoto(_placeholder()),
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    height: 110,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Colors.transparent,
-                            Colors.black.withValues(alpha: 0.75),
-                          ],
-                        ),
-                      ),
-                    ),
+                  Expanded(
+                    child: hasImage
+                        ? _greyPhoto(
+                            WebNetworkImage(
+                              url: imageUrl,
+                              fit: BoxFit.cover,
+                              grey: prop.isDeleted,
+                              errorWidget: (_) => _placeholder(),
+                            ),
+                          )
+                        : _greyPhoto(_placeholder()),
                   ),
-                  Positioned(
-                    left: 12,
-                    right: 12,
-                    bottom: 10,
+                  Container(
+                    width: double.infinity,
+                    color: AppTheme.bgCard,
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          prop.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: AppColors.white,
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
-                          ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                prop.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTheme.heading3.copyWith(fontSize: 15),
+                              ),
+                            ),
+                            if (prop.isDeleted) ...[
+                              const SizedBox(width: 8),
+                              StatusBadge.deleted(),
+                            ],
+                          ],
                         ),
                         const SizedBox(height: 4),
                         Row(
@@ -349,12 +337,6 @@ class _DocumentPropertyCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                  if (prop.isDeleted)
-                    Positioned(
-                      top: 10,
-                      right: 10,
-                      child: StatusBadge.deleted(),
-                    ),
                 ],
               ),
             ),
@@ -382,15 +364,15 @@ class _DocumentPropertyCard extends StatelessWidget {
   Widget _personLabel({required IconData icon, required String text}) {
     return Row(
       children: [
-        Icon(icon, color: Colors.white70, size: 12),
+        Icon(icon, color: AppTheme.textSecondary, size: 12),
         const SizedBox(width: 4),
         Expanded(
           child: Text(
             text,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Colors.white70,
+            style: AppTheme.caption.copyWith(
+              color: AppTheme.textSecondary,
               fontSize: 11,
               fontWeight: FontWeight.w600,
             ),

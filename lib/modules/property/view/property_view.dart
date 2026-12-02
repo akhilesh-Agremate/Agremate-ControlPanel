@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:agremate_admin/modules/property/model/property_model.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -488,220 +487,129 @@ class _PropertyCard extends StatelessWidget {
               child: SizedBox(
               height: cardHeight,
             width: double.infinity,
-            child: Stack(
-              fit: StackFit.expand,
+            child: Column(
               children: [
-                if (hasImage)
-                    _greyPhoto(
-                      WebNetworkImage(
-                        url: prop.imageUrl!,
-                        fit: BoxFit.cover,
-                        grey: prop.isDeleted,
-                        errorWidget: (_) => _placeholder(),
-                      ),
-                  )
-                else
-                    _greyPhoto(_placeholder()),
-                if (isMobile)
-                  Positioned(
-                    top: 6,
-                    left: 6,
-                    right: 6,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Flexible(
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: _mobileOverlayChip(
-                              priceLabel.replaceAll(' ', ''),
-                            ),
+                Expanded(
+                  child: hasImage
+                      ? _greyPhoto(
+                          WebNetworkImage(
+                            key: ValueKey('${prop.id}-${prop.imageUrl}'),
+                            url: prop.imageUrl!,
+                            fit: BoxFit.cover,
+                            grey: prop.isDeleted,
+                            errorWidget: (_) => _placeholder(),
                           ),
-                        ),
-                        const SizedBox(width: 4),
-                        prop.isDeleted
-                            ? _compactStatus(StatusBadge.deleted())
-                            : prop.isPg
-                                ? _mobileOverlayChip('PG')
-                                : _compactStatus(statusBadge),
-                      ],
-                    ),
-                  )
-                else
-                  Positioned(
-                    top: 12,
-                    left: 12,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(20),
-                      child: BackdropFilter(
-                        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 7,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFBDBDBD)
-                                .withValues(alpha: 0.35),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.6),
-                            ),
-                          ),
-                          child: Text(
-                            priceLabel,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              shadows: [
-                                Shadow(
-                                  color: Colors.black26,
-                                  blurRadius: 3,
-                                  offset: Offset(0, 1),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                    height: isMobile ? 100 : 150,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Colors.transparent,
-                            Colors.black.withValues(alpha: 0.8),
-                        ],
-                      ),
-                    ),
-                  ),
+                        )
+                      : _greyPhoto(_placeholder()),
                 ),
-                if (!isMobile)
-                  Positioned(
-                    top: 12,
-                    right: 12,
-                    child: prop.isDeleted
-                        ? StatusBadge.deleted()
-                        : prop.isPg
-                            ? ClipRRect(
-                                borderRadius: BorderRadius.circular(20),
-                                child: BackdropFilter(
-                                  filter: ImageFilter.blur(
-                                    sigmaX: 12,
-                                    sigmaY: 12,
-                                  ),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                      vertical: 7,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFBDBDBD)
-                                          .withValues(alpha: 0.35),
-                                      borderRadius: BorderRadius.circular(20),
-                                      border: Border.all(
-                                        color: Colors.white
-                                            .withValues(alpha: 0.6),
-                                      ),
-                                    ),
-                                    child: const Text(
-                                      'PG',
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
-                                        shadows: [
-                                          Shadow(
-                                            color: Colors.black26,
-                                            blurRadius: 3,
-                                            offset: Offset(0, 1),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              )
-                            : statusBadge,
+                Container(
+                  width: double.infinity,
+                  color: AppTheme.bgCard,
+                  padding: EdgeInsets.fromLTRB(
+                    isMobile ? 10 : 14,
+                    isMobile ? 8 : 10,
+                    isMobile ? 10 : 14,
+                    isMobile ? 8 : 12,
                   ),
-                  Positioned(
-                    left: isMobile ? 10 : 16,
-                    right: isMobile ? 10 : 16,
-                    bottom: isMobile ? 8 : 14,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              priceLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: AppTheme.accentBlue,
+                                fontSize: isMobile ? 11 : 13,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          prop.isDeleted
+                              ? (isMobile
+                                  ? _compactStatus(StatusBadge.deleted())
+                                  : StatusBadge.deleted())
+                              : prop.isPg
+                                  ? Text(
+                                      'PG',
+                                      style: TextStyle(
+                                        color: AppTheme.accentBlue,
+                                        fontSize: isMobile ? 11 : 13,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    )
+                                  : (isMobile
+                                      ? _compactStatus(statusBadge)
+                                      : statusBadge),
+                        ],
+                      ),
+                      SizedBox(height: isMobile ? 4 : 6),
                       Text(
                         prop.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                          color: Colors.white,
-                            fontSize: isMobile ? 14 : 18,
-                          fontWeight: FontWeight.bold,
+                        style: AppTheme.heading3.copyWith(
+                          fontSize: isMobile ? 14 : 16,
                         ),
                       ),
-                        SizedBox(height: isMobile ? 2 : 4),
+                      SizedBox(height: isMobile ? 2 : 4),
                       Row(
                         children: [
-                            Icon(Icons.location_on_rounded,
-                                color: Colors.white, size: isMobile ? 12 : 14),
-                            const SizedBox(width: 3),
+                          Icon(
+                            Icons.location_on_rounded,
+                            color: AppTheme.accentBlue,
+                            size: isMobile ? 12 : 14,
+                          ),
+                          const SizedBox(width: 3),
                           Expanded(
                             child: Text(
                               prop.address.address,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                color: Colors.white,
-                                  fontSize: isMobile ? 10.5 : 12,
+                              style: AppTheme.bodyText.copyWith(
+                                fontSize: isMobile ? 10.5 : 12,
                               ),
                             ),
                           ),
                         ],
                       ),
-                        SizedBox(height: isMobile ? 3 : 8),
+                      SizedBox(height: isMobile ? 3 : 6),
                       Row(
                         children: [
                           Expanded(
                             child: _personLabel(
                               icon: Icons.person_rounded,
                               text: 'Landlord: ${prop.landlordName}',
-                                isMobile: isMobile,
+                              isMobile: isMobile,
                             ),
                           ),
-                            if (!prop.isPg) ...[
-                              SizedBox(width: isMobile ? 4 : 8),
+                          if (!prop.isPg) ...[
+                            SizedBox(width: isMobile ? 4 : 8),
                             Expanded(
                               child: _personLabel(
-                                  icon: Icons.groups_outlined,
-                                  text: 'Tenant: $tenantName',
-                                  isMobile: isMobile,
+                                icon: Icons.groups_outlined,
+                                text: 'Tenant: $tenantName',
+                                isMobile: isMobile,
                               ),
                             ),
                           ],
                         ],
                       ),
                       if (prop.createdAt != null) ...[
-                        SizedBox(height: isMobile ? 3 : 6),
+                        SizedBox(height: isMobile ? 3 : 4),
                         Text(
                           'Created: ${DateFormat('d MMM yyyy').format(prop.createdAt!.toLocal())}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: Colors.white,
+                          style: AppTheme.caption.copyWith(
                             fontSize: isMobile ? 10 : 11,
                             fontWeight: FontWeight.w600,
+                            color: AppTheme.textSecondary,
                           ),
                         ),
                       ],
@@ -728,40 +636,6 @@ class _PropertyCard extends StatelessWidget {
     );
   }
 
-  Widget _mobileOverlayChip(String label) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(20),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-          decoration: BoxDecoration(
-            color: const Color(0xFFBDBDBD).withValues(alpha: 0.35),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.6)),
-          ),
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 8,
-              fontWeight: FontWeight.w600,
-              shadows: [
-                Shadow(
-                  color: Colors.black26,
-                  blurRadius: 3,
-                  offset: Offset(0, 1),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _greyPhoto(Widget child) {
     if (!prop.isDeleted) return child;
     return GreyScale(child: child);
@@ -780,15 +654,15 @@ class _PropertyCard extends StatelessWidget {
   Widget _personLabel({required IconData icon, required String text, bool isMobile = false}) {
     return Row(
       children: [
-        Icon(icon, color: Colors.white70, size: isMobile ? 11 : 14),
+        Icon(icon, color: AppTheme.textSecondary, size: isMobile ? 11 : 14),
         const SizedBox(width: 3),
         Expanded(
           child: Text(
             text,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: Colors.white70,
+            style: AppTheme.caption.copyWith(
+              color: AppTheme.textSecondary,
               fontSize: isMobile ? 10 : 12,
               fontWeight: FontWeight.w600,
             ),
