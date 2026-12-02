@@ -555,6 +555,7 @@ class _ActivityListCard extends StatelessWidget {
     final bool isDate =
         text.startsWith('Joined:') ||
         text.startsWith('Raised:') ||
+        text.startsWith('Closed:') ||
         text.startsWith('Solved:') ||
         text.startsWith('Added:') ||
         text.startsWith('Paid:') ||
@@ -647,7 +648,7 @@ class _ActivityListCard extends StatelessWidget {
         textAlign: TextAlign.center,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: TextStyle(
+        style: AppTheme.caption.copyWith(
           color: color,
           fontWeight: FontWeight.w700,
           fontSize: 11,
@@ -749,7 +750,6 @@ class _ActivityListCard extends StatelessWidget {
         longitude: 0,
       ),
       status: PropertyStatus.rented,
-      createdAt: DateTime.now(),
       landlordName: item['landlordName'] ?? 'N/A',
       primaryTenantName: item['tenantName'] ?? 'N/A',
       imageUrl:
@@ -976,6 +976,46 @@ class _ActivityListCard extends StatelessWidget {
   }
 }
 
+void _openChatProperty(
+  BuildContext context,
+  String propertyId,
+  String propertyName, {
+  bool closeDialog = false,
+}) {
+  if (!Get.isRegistered<PropertyController>() ||
+      !Get.isRegistered<NavigationController>()) {
+    AppToast.warning('Property details not found');
+    return;
+  }
+  final pc = Get.find<PropertyController>();
+  final nav = Get.find<NavigationController>();
+  final id = propertyId.trim();
+  PropertyModel? match;
+  for (final p in pc.properties) {
+    if (id.isNotEmpty && p.id == id) {
+      match = p;
+      break;
+    }
+  }
+  if (match == null && propertyName.trim().isNotEmpty) {
+    final name = propertyName.trim().toLowerCase();
+    for (final p in pc.properties) {
+      if (p.name.trim().toLowerCase() == name) {
+        match = p;
+        break;
+      }
+    }
+  }
+  if (match == null) {
+    AppToast.warning('Property details not found');
+    return;
+  }
+  pc.returnTabIndex.value = 0;
+  pc.openPropertyDetails(match);
+  nav.currentIndex.value = 1;
+  if (closeDialog) Navigator.pop(context);
+}
+
 class _ActivityItemCard extends StatefulWidget {
   final Map<String, dynamic> item;
   final String title;
@@ -1032,6 +1072,13 @@ class _ActivityItemCardState extends State<_ActivityItemCard> {
     } else if (title == 'Recent Service Requests') {
       if (mounted) setState(() => _isSelected = false);
       _showServiceChatDialog(context, item);
+    } else if (title == 'Document') {
+      if (mounted) setState(() => _isSelected = false);
+      _openChatProperty(
+        context,
+        (item['propertyId'] ?? '').toString(),
+        (item['propertyName'] ?? item['title'] ?? '').toString(),
+      );
     }
   }
 
@@ -1040,6 +1087,8 @@ class _ActivityItemCardState extends State<_ActivityItemCard> {
         (item['chatMessages'] as List<dynamic>? ?? [])
             .cast<Map<String, dynamic>>();
     final String propertyName = item['propertyName'] ?? item['title'] ?? '';
+    final String propertyId =
+        (item['rawModel']?.propertyId ?? item['propertyId'] ?? '').toString();
     final String issue = (item['detail'] as String? ?? '').replaceAll(
       'Issue: ',
       '',
@@ -1108,12 +1157,20 @@ class _ActivityItemCardState extends State<_ActivityItemCard> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                propertyName,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 15,
+                              GestureDetector(
+                                onTap: () => _openChatProperty(
+                                  context,
+                                  propertyId,
+                                  propertyName,
+                                  closeDialog: true,
+                                ),
+                                child: Text(
+                                  propertyName,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 15,
+                                  ),
                                 ),
                               ),
                               const SizedBox(height: 2),
@@ -2103,11 +2160,16 @@ class _ActivityItemCardState extends State<_ActivityItemCard> {
   Color _getStatusColor(String? status) {
     switch (status) {
       case 'Solved':
-        return AppTheme.accentBlue;
+      case 'Closed':
+      case 'Resolved':
+        return AppTheme.brandSteelBlue;
       case 'In Progress':
-        return const Color(0xFF2196F3);
+      case 'Open':
+      case 'Assigned':
+        return AppTheme.brandBlueGrey;
       case 'Pending':
-        return const Color(0xFFF44336);
+      case 'Escalated':
+        return AppTheme.brandRed;
       default:
         return AppTheme.textSecondary;
     }
@@ -2312,6 +2374,12 @@ class _ActivityItemCardState extends State<_ActivityItemCard> {
                               'Message',
                               item['message'] ?? '',
                               AppTheme.textSecondary,
+                            ),
+                            const SizedBox(height: 2),
+                            widget.buildLabelValue(
+                              'Raised by',
+                              item['raisedByName'] ?? '',
+                              AppTheme.landlordFill,
                             ),
                           ] else ...[
                             Text(
@@ -2538,6 +2606,28 @@ class _ActivityItemCardState extends State<_ActivityItemCard> {
                                     ),
                                   ],
                                 ),
+                                if ((item['createdDate'] ?? '')
+                                    .toString()
+                                    .isNotEmpty) ...[
+                                  const SizedBox(height: 6),
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.end,
+                                    children: [
+                                      const SizedBox(width: 140),
+                                      const SizedBox(width: 10),
+                                      SizedBox(
+                                        width: 170,
+                                        child: Text(
+                                          'Created: ${item['createdDate']}',
+                                          style: AppTheme.caption.copyWith(
+                                            fontSize: 10.5,
+                                            color: Colors.black,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
                                 if (item['status'] == 'Solved' &&
                                     item['resolvedDate'] != null) ...[
                                   const SizedBox(
@@ -2604,6 +2694,15 @@ class _ActivityItemCardState extends State<_ActivityItemCard> {
                                   'Subscribed: ${item['subscriptionDate'] ?? ''}',
                                   style: AppTheme.caption.copyWith(fontSize: 11),
                                 ),
+                                if ((item['createdDate'] ?? '')
+                                    .toString()
+                                    .isNotEmpty) ...[
+                                  const SizedBox(width: 10),
+                                  Text(
+                                    'Created: ${item['createdDate']}',
+                                    style: AppTheme.caption.copyWith(fontSize: 11),
+                                  ),
+                                ],
                               ],
                             ),
                             const SizedBox(height: 12),
@@ -2691,24 +2790,46 @@ class _ActivityItemCardState extends State<_ActivityItemCard> {
                                   ],
                                 ),
                                 const SizedBox(height: 1),
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.end,
-                                  children: [
-                                    const Icon(
-                                      Icons.calendar_today_outlined,
-                                      size: 14,
-                                      color: Colors.black,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      'Joined: ${item['joinedDate'] ?? 'Jan 2024'}',
-                                      style: AppTheme.caption.copyWith(
-                                        fontSize: 10.5,
+                                if ((item['joinedDate'] ?? '').toString().isNotEmpty)
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.end,
+                                    children: [
+                                      const Icon(
+                                        Icons.calendar_today_outlined,
+                                        size: 14,
                                         color: Colors.black,
                                       ),
-                                    ),
-                                  ],
-                                ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        'Joined: ${item['joinedDate']}',
+                                        style: AppTheme.caption.copyWith(
+                                          fontSize: 10.5,
+                                          color: Colors.black,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                if ((item['createdDate'] ?? '')
+                                    .toString()
+                                    .isNotEmpty)
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.end,
+                                    children: [
+                                      const Icon(
+                                        Icons.calendar_today_outlined,
+                                        size: 14,
+                                        color: Colors.black,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        'Created: ${item['createdDate']}',
+                                        style: AppTheme.caption.copyWith(
+                                          fontSize: 10.5,
+                                          color: Colors.black,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                               ],
                             ),
                           ] else if (title == 'Support') ...[
@@ -2732,15 +2853,27 @@ class _ActivityItemCardState extends State<_ActivityItemCard> {
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                          widget.buildMetadataRow(
-                                            Icons.calendar_today_outlined,
-                                            'Raised: ${item['date'] ?? ''}',
-                                          ),
-                                          if (item['status'] == 'Solved') ...[
+                                          if ((item['date'] ?? '').toString().isNotEmpty)
+                                            widget.buildMetadataRow(
+                                              Icons.calendar_today_outlined,
+                                              'Raised: ${item['date']}',
+                                            ),
+                                          if ((item['createdDate'] ?? '')
+                                              .toString()
+                                              .isNotEmpty) ...[
+                                            const SizedBox(height: 6),
+                                            widget.buildMetadataRow(
+                                              Icons.calendar_today_outlined,
+                                              'Created: ${item['createdDate']}',
+                                            ),
+                                          ],
+                                          if ((item['closedDate'] ?? '')
+                                              .toString()
+                                              .isNotEmpty) ...[
                                             const SizedBox(height: 6),
                                             widget.buildMetadataRow(
                                               Icons.check_circle_outline,
-                                              'Solved: ${item['resolvedDate'] ?? ''}',
+                                              'Closed: ${item['closedDate']}',
                                             ),
                                           ],
                                         ],
@@ -2794,29 +2927,56 @@ class _ActivityItemCardState extends State<_ActivityItemCard> {
                                   ],
                                 ),
                                 const SizedBox(height: 1),
-                                SizedBox(
-                                  width: 160,
-                                  child: Row(
-                                    children: [
-                                      const Icon(
-                                        Icons.calendar_today_outlined,
-                                        size: 14,
-                                        color: Colors.black,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Expanded(
-                                        child: Text(
-                                          'Added: ${item['date'] ?? ''}',
-                                          style: AppTheme.caption.copyWith(
-                                            fontSize: 10.5,
-                                            color: Colors.black,
-                                          ),
-                                          overflow: TextOverflow.ellipsis,
+                                if ((item['date'] ?? '').toString().isNotEmpty)
+                                  SizedBox(
+                                    width: 160,
+                                    child: Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.calendar_today_outlined,
+                                          size: 14,
+                                          color: Colors.black,
                                         ),
-                                      ),
-                                    ],
+                                        const SizedBox(width: 4),
+                                        Expanded(
+                                          child: Text(
+                                            'Added: ${item['date']}',
+                                            style: AppTheme.caption.copyWith(
+                                              fontSize: 10.5,
+                                              color: Colors.black,
+                                            ),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                ),
+                                if ((item['createdDate'] ?? '')
+                                    .toString()
+                                    .isNotEmpty)
+                                  SizedBox(
+                                    width: 160,
+                                    child: Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.calendar_today_outlined,
+                                          size: 14,
+                                          color: Colors.black,
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Expanded(
+                                          child: Text(
+                                            'Created: ${item['createdDate']}',
+                                            style: AppTheme.caption.copyWith(
+                                              fontSize: 10.5,
+                                              color: Colors.black,
+                                            ),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                               ],
                             ),
                           ] else ...[
@@ -3041,6 +3201,7 @@ class _HomeServiceRequestCard extends StatelessWidget {
 
   void _showServiceChatDialog(BuildContext context, dynamic req) {
     final String propertyName = req.propertyName;
+    final String propertyId = (req.propertyId ?? '').toString();
     final String issue = req.description;
     final String status =
         (req.status ?? 'Pending')
@@ -3131,15 +3292,23 @@ class _HomeServiceRequestCard extends StatelessWidget {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        Text(
-                                          propertyName,
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontWeight: FontWeight.w800,
-                                            fontSize: 15,
+                                        GestureDetector(
+                                          onTap: () => _openChatProperty(
+                                            context,
+                                            propertyId,
+                                            propertyName,
+                                            closeDialog: true,
                                           ),
-                                          overflow: TextOverflow.ellipsis,
-                                          maxLines: 1,
+                                          child: Text(
+                                            propertyName,
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.w800,
+                                              fontSize: 15,
+                                            ),
+                                            overflow: TextOverflow.ellipsis,
+                                            maxLines: 1,
+                                          ),
                                         ),
                                         const SizedBox(height: 2),
                                         Text(

@@ -6,6 +6,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/responsive.dart';
 import '../../model/amenity_model.dart';
 import '../../model/pg_property_detail_model.dart';
+import '../../model/property_model.dart';
 import 'add_property_panel.dart' show PickedFile;
 import 'property_upload.dart';
 import 'package:agremate_admin/modules/property/repository/property_repository.dart';
@@ -60,6 +61,7 @@ class _EditPgPropertyPanelState extends State<EditPgPropertyPanel> {
   String _activeFeatureTab = 'Bedrooms';
   late Set<String> _selectedAmenityIds;
   late List<String> _existingImageUrls;
+  List<String> _existingImageIds = [];
   final List<PickedFile> _newPhotos = [];
   int _coverIndex = 0;
   late List<Map<String, dynamic>> _existingDocs;
@@ -143,17 +145,22 @@ class _EditPgPropertyPanelState extends State<EditPgPropertyPanel> {
         : ((raw['builtYear'] as num?)?.toInt() ?? DateTime.now().year);
     _zone = int.tryParse('${raw['zone'] ?? p.zone ?? 1}') ?? 1;
 
-    final st = raw['status'];
-    if (st is num) {
-      _status = st.toInt();
-    } else {
-      final t = '${p.status}'.toLowerCase();
-      _status = t.contains('rent') ? 1 : 0;
-    }
+    _status = PropertyModel.indexOf(
+      PropertyModel.parseStatus(raw['status'] ?? p.status),
+    );
 
     _selectedAmenityIds = <String>{};
     _existingImageUrls =
         List<String>.from(p.photoPaths.where((u) => u.isNotEmpty));
+    _existingImageIds = [];
+    final rawImages = raw['images'];
+    if (rawImages is List) {
+      for (final item in rawImages) {
+        if (item is Map) {
+          _existingImageIds.add((item['id'] ?? '').toString());
+        }
+      }
+    }
     _existingDocs = p.documents
         .map((d) => {
               'fileName': d.documentName,
@@ -265,14 +272,46 @@ class _EditPgPropertyPanelState extends State<EditPgPropertyPanel> {
     return out;
   }
 
+  Future<void> _setCover(int index) async {
+    setState(() => _coverIndex = index);
+    String? documentId;
+    if (index < _existingImageUrls.length) {
+      if (index < _existingImageIds.length) {
+        documentId = _existingImageIds[index];
+      }
+    } else {
+      final i = index - _existingImageUrls.length;
+      if (i >= 0 && i < _newPhotos.length) {
+        documentId = _newPhotos[i].uploaded?['id']?.toString();
+      }
+    }
+    if (documentId == null || documentId.isEmpty) return;
+    try {
+      await PropertyRepository().setCoverImage(widget.initial.id, documentId);
+    } catch (e) {
+      AppToast.error('$e'.replaceFirst('Exception: ', ''));
+    }
+  }
+
   Future<void> _pickPhotos() async {
     final added = <PickedFile>[];
     try {
-      final res = await FilePicker.pickFiles(type: FileType.image);
+      final res = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: PropertyUpload.imageExtensions,
+      );
       if (res.isEmpty) return;
-      setState(() => _reading = true);
+      final already = _newPhotos.length + _existingImageUrls.length;
+      if (PropertyUpload.maxPhotos - already <= 0) {
+        AppToast.error('You can add up to 15 photos.');
+        return;
+      }
       if (!mounted) return;
-      final ok = PropertyUpload.withinLimit(await _readAll(res));
+      final checked = await PropertyUpload.checkFiles(
+        await _readAll(res),
+        imagesOnly: true,
+      );
+      final ok = PropertyUpload.takePhotoSlots(checked, already);
       if (ok.isEmpty) return;
       added.addAll(ok);
       setState(() => _newPhotos.addAll(ok));
@@ -284,11 +323,18 @@ class _EditPgPropertyPanelState extends State<EditPgPropertyPanel> {
     if (added.isNotEmpty && mounted) {
       await PropertyUpload.uploadNow(
         added,
-        PropertyRepository().uploadPropertyFile,
+        (f) => PropertyRepository().uploadPropertyFile(
+          f,
+          category: 'PropertyImages',
+          entityId: widget.initial.id,
+        ),
         () => mounted,
         setState,
         context,
       );
+      if (mounted) {
+        setState(() => _newPhotos.removeWhere((f) => f.uploadCancelled));
+      }
     }
   }
 
@@ -296,6 +342,11 @@ class _EditPgPropertyPanelState extends State<EditPgPropertyPanel> {
     if (!_formKey.currentState!.validate()) return;
     if (_newPhotos.isEmpty && _existingImageUrls.isEmpty) {
       AppToast.error('Please upload at least one property image.');
+      return;
+    }
+    if (_existingImageUrls.isEmpty &&
+        _newPhotos.every((f) => (f.uploaded?['id'] ?? '').toString().isEmpty)) {
+      AppToast.error('Please wait until at least one photo finishes uploading.');
       return;
     }
 
@@ -495,9 +546,12 @@ class _EditPgPropertyPanelState extends State<EditPgPropertyPanel> {
                 ..._existingImageUrls.asMap().entries.map((e) =>
                     _photoThumb(e.value,
                         isCover: _coverIndex == e.key,
-                        onCover: () => setState(() => _coverIndex = e.key),
+                        onCover: () => _setCover(e.key),
                         onRemove: () => setState(() {
                           _existingImageUrls.removeAt(e.key);
+                          if (e.key < _existingImageIds.length) {
+                            _existingImageIds.removeAt(e.key);
+                          }
                           if (_coverIndex == e.key) {
                             _coverIndex = 0;
                           } else if (_coverIndex > e.key) {
@@ -508,7 +562,7 @@ class _EditPgPropertyPanelState extends State<EditPgPropertyPanel> {
                   final index = _existingImageUrls.length + e.key;
                   return _newPhotoThumb(e.value,
                     isCover: _coverIndex == index,
-                    onCover: () => setState(() => _coverIndex = index),
+                    onCover: () => _setCover(index),
                     onRemove: () => setState(() {
                       _newPhotos.removeAt(e.key);
                       if (_coverIndex == index) {

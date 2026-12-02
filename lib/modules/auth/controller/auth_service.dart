@@ -78,7 +78,7 @@ class AuthService {
     } on DioException catch (e) {
       final body = e.response?.data;
       final serverMsg = body is Map ? body['message']?.toString() : null;
-      AppLogger.e('AuthService', 'API Dio error', e);
+      AppLogger.e('AuthService', 'API Dio error ${e.response?.statusCode}');
       return ApiResult.failure(
         serverMsg ?? e.message ?? 'Network error. Please try again.',
       );

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:agremate_admin/core/theme/theme.dart';
 
@@ -38,7 +37,8 @@ class _AppFooterState extends State<AppFooter> {
             Text(
               '© 2025 AGREMATE Private Limited. All rights reserved.',
               textAlign: TextAlign.center,
-              style: GoogleFonts.montserrat(
+              style: const TextStyle(
+                fontFamily: 'Montserrat',
                 fontSize: 12,
                 fontWeight: FontWeight.w500,
                 color: AppTheme.textSecondary,
@@ -46,7 +46,8 @@ class _AppFooterState extends State<AppFooter> {
             ),
             Text(
               '·',
-              style: GoogleFonts.montserrat(
+              style: const TextStyle(
+                fontFamily: 'Montserrat',
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
                 color: AppTheme.textMuted,
@@ -60,7 +61,8 @@ class _AppFooterState extends State<AppFooter> {
                 onTap: _launchWebsite,
                 child: AnimatedDefaultTextStyle(
                   duration: const Duration(milliseconds: 150),
-                  style: GoogleFonts.montserrat(
+                  style: TextStyle(
+                    fontFamily: 'Montserrat',
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: _isHovered

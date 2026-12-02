@@ -31,7 +31,32 @@
 
   <title>Agremate Dashboard</title>
   <link rel="manifest" href="manifest.json">
-  <script async src="https://maps.googleapis.com/maps/api/js?key=AIzaSyDz6ew2UVZxcDoF35l-EHBzcnrfncbe-Go&loading=async"></script>
+  <script>
+    (function () {
+      function blurIfInside(el) {
+        var active = document.activeElement;
+        if (!active || active === document.body || active === document.documentElement) return;
+        if (el.contains(active)) active.blur();
+      }
+      var origSet = Element.prototype.setAttribute;
+      Element.prototype.setAttribute = function (name, value) {
+        if (name === 'aria-hidden' && String(value) === 'true') blurIfInside(this);
+        return origSet.call(this, name, value);
+      };
+      var desc = Object.getOwnPropertyDescriptor(Element.prototype, 'ariaHidden');
+      if (desc && desc.set) {
+        Object.defineProperty(Element.prototype, 'ariaHidden', {
+          configurable: true,
+          enumerable: desc.enumerable,
+          get: desc.get,
+          set: function (value) {
+            if (value === true || value === 'true') blurIfInside(this);
+            desc.set.call(this, value);
+          }
+        });
+      }
+    })();
+  </script>
 </head>
 <body>
   <!--

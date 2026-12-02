@@ -62,6 +62,7 @@ class ServiceRequestModel {
   final String description;
   final String status;
   final DateTime requestDate;
+  final DateTime? createdDate;
   final DateTime? completedDate;
   final DateTime? preferredVisitDate;
   final String priority;
@@ -81,6 +82,7 @@ class ServiceRequestModel {
     required this.description,
     this.status = 'pending',
     required this.requestDate,
+    this.createdDate,
     this.completedDate,
     this.preferredVisitDate,
     this.priority = 'unknown',
@@ -238,9 +240,14 @@ class ServiceRequestModel {
           DateTime.tryParse(
             json['requestedDate']?.toString() ??
                 json['raisedDate']?.toString() ??
+                json['createdDate']?.toString() ??
+                json['createdAt']?.toString() ??
                 '',
           ) ??
           DateTime.now(),
+      createdDate: DateTime.tryParse(
+        (json['createdDate'] ?? json['createdAt'] ?? '').toString(),
+      ),
       completedDate: DateTime.tryParse(
         json['closedDate']?.toString() ?? json['solvedDate']?.toString() ?? '',
       ),

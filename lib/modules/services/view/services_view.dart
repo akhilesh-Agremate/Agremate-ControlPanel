@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:agremate_admin/core/theme/theme.dart';
@@ -433,6 +434,13 @@ class ServicesView extends StatelessWidget {
                             children: [
                               _dateRow(
                                   'Requested', dateFmt.format(req.requestDate)),
+                              if (req.createdDate != null) ...[
+                                const SizedBox(height: 10),
+                                _dateRow(
+                                  'Created',
+                                  dateFmt.format(req.createdDate!.toLocal()),
+                                ),
+                              ],
                               const SizedBox(height: 10),
                               _dateRow(
                                 'Completed',
@@ -535,6 +543,10 @@ class ServicesView extends StatelessWidget {
           const Divider(height: 1, color: Color(0xFFE3ECF7)),
           const SizedBox(height: 12),
           _dateRow('Requested', dateFmt.format(req.requestDate)),
+          if (req.createdDate != null) ...[
+            const SizedBox(height: 8),
+            _dateRow('Created', dateFmt.format(req.createdDate!.toLocal())),
+          ],
           const SizedBox(height: 8),
           _dateRow(
             'Completed',
@@ -943,7 +955,7 @@ class ServicesView extends StatelessWidget {
                           final msg = messages[idx];
                           final isTenant = msg['sender'] == 'tenant';
                           final isAdmin = msg['sender'] == 'admin';
-                          final attach = _attachmentWidget(ctx, msg);
+                          final attach = _attachmentWidget(dialogCtx, msg);
                           var text = (msg['message'] as String?) ?? '';
                           if (attach != null && text.contains('📎')) text = '';
                           return _buildChatBubble(
@@ -1398,42 +1410,52 @@ class ServicesView extends StatelessWidget {
     final fullUrl = url.isNotEmpty ? url : thumb;
     final isImage = _isChatImage(name, fullUrl) || thumb.isNotEmpty;
     if (isImage && fullUrl.isNotEmpty) {
-      return GestureDetector(
-        onTap: () => showDialog(
+      var opened = false;
+      void openFull() {
+        if (opened) return;
+        opened = true;
+        Future.delayed(const Duration(milliseconds: 400), () => opened = false);
+        if (kIsWeb) {
+          showWebImagePreview(fullUrl);
+          return;
+        }
+        showDialog(
           context: context,
           builder: (dctx) => Dialog(
             backgroundColor: Colors.black,
-            insetPadding: const EdgeInsets.all(12),
-            child: Stack(
-              children: [
-                InteractiveViewer(
-                  child: SizedBox(
-                    width: MediaQuery.of(context).size.width * 0.8,
-                    height: MediaQuery.of(context).size.height * 0.7,
-                    child: WebNetworkImage(url: fullUrl, fit: BoxFit.contain),
+            insetPadding: const EdgeInsets.all(16),
+            child: SizedBox(
+              width: MediaQuery.of(context).size.width * 0.9,
+              height: MediaQuery.of(context).size.height * 0.85,
+              child: Column(
+                children: [
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: IconButton(
+                      icon: const Icon(Icons.close, color: Colors.white),
+                      onPressed: () => Navigator.pop(dctx),
+                    ),
                   ),
-                ),
-                Positioned(
-                  top: 4,
-                  right: 4,
-                  child: IconButton(
-                    icon: const Icon(Icons.close, color: Colors.white),
-                    onPressed: () => Navigator.pop(dctx),
+                  Expanded(
+                    child: Image.network(fullUrl, fit: BoxFit.contain),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(10),
-          child: SizedBox(
-            width: 220,
-            height: 180,
-            child: WebNetworkImage(
-              url: thumb.isNotEmpty ? thumb : fullUrl,
-              fit: BoxFit.cover,
-            ),
+        );
+      }
+
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: SizedBox(
+          width: 220,
+          height: 180,
+          child: WebNetworkImage(
+            url: thumb.isNotEmpty ? thumb : fullUrl,
+            fit: BoxFit.cover,
+            viewIdSuffix: 'chat',
+            onTap: openFull,
           ),
         ),
       );

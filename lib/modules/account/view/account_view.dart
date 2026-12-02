@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:intl/intl.dart';
 import 'package:agremate_admin/core/theme/theme.dart';
 import 'package:agremate_admin/modules/account/controller/account_controller.dart';
 import 'package:agremate_admin/modules/auth/controller/auth_controller.dart';
@@ -294,6 +295,13 @@ class _ProfileDetails extends StatelessWidget {
         value: _na(user.role),
         color: AppTheme.accentPurple,
       ),
+      if (user.createdAt != null)
+        _InfoTile(
+          icon: Icons.calendar_today_outlined,
+          label: 'Created',
+          value: DateFormat('d MMM yyyy').format(user.createdAt!.toLocal()),
+          color: AppTheme.accentBlue,
+        ),
     ];
 
     return Container(

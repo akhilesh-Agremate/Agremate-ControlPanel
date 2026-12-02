@@ -1,6 +1,8 @@
+import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:intl/intl.dart';
 import 'package:agremate_admin/core/theme/theme.dart';
 import 'package:agremate_admin/core/widgets/web_network_image.dart';
 import 'package:agremate_admin/modules/documents/controller/document_controller.dart';
@@ -66,64 +68,159 @@ class _PropertyCardsView extends StatelessWidget {
   final DocumentController dc;
   @override
   Widget build(BuildContext context) {
-    final items = dc.visibleProperties;
+    return Obx(() {
+      final items = dc.currentPageProperties;
+      final hasAny = dc.visibleProperties.isNotEmpty;
 
-    return ColoredBox(
-      color: AppColors.scaffoldLight,
-      child: SingleChildScrollView(
-        padding: EdgeInsets.all(
-          MediaQuery.sizeOf(context).width < 600
-              ? 14
-              : (MediaQuery.sizeOf(context).width < 850 ? 20 : 28),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            items.isEmpty
-                ? const Padding(
-              padding: EdgeInsets.only(top: 80),
-              child: Center(
-                child: Text(
-                  AppStrings.noPropertiesFound,
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.hintGrey,
-                  ),
-                ),
-              ),
-            )
-                : LayoutBuilder(
-              builder: (context, constraints) {
-                final crossAxisCount = constraints.maxWidth < 520
-                    ? 1
-                    : constraints.maxWidth < 820
-                    ? 2
-                    : constraints.maxWidth < 1100
-                    ? 3
-                    : 4;
-                final cardWidth =
-                    (constraints.maxWidth - 16 * (crossAxisCount - 1)) /
-                        crossAxisCount;
-                return Wrap(
-                  spacing: 16,
-                  runSpacing: 16,
-                  children: items
-                      .map(
-                        (prop) => _DocumentPropertyCard(
-                      prop: prop,
-                      width: cardWidth,
-                      onTap: () => dc.openPropertyDocuments(prop),
+      return ColoredBox(
+        color: AppColors.scaffoldLight,
+        child: SingleChildScrollView(
+          padding: EdgeInsets.all(
+            MediaQuery.sizeOf(context).width < 600
+                ? 14
+                : (MediaQuery.sizeOf(context).width < 850 ? 20 : 28),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              !hasAny
+                  ? const Padding(
+                      padding: EdgeInsets.only(top: 80),
+                      child: Center(
+                        child: Text(
+                          AppStrings.noPropertiesFound,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.hintGrey,
+                          ),
+                        ),
+                      ),
+                    )
+                  : LayoutBuilder(
+                      builder: (context, constraints) {
+                        final crossAxisCount = constraints.maxWidth < 520
+                            ? 1
+                            : constraints.maxWidth < 820
+                                ? 2
+                                : constraints.maxWidth < 1100
+                                    ? 3
+                                    : 4;
+                        final cardWidth =
+                            (constraints.maxWidth - 16 * (crossAxisCount - 1)) /
+                                crossAxisCount;
+                        return Wrap(
+                          spacing: 16,
+                          runSpacing: 16,
+                          children: items
+                              .map(
+                                (prop) => _DocumentPropertyCard(
+                                  prop: prop,
+                                  width: cardWidth,
+                                  onTap: () => dc.openPropertyDocuments(prop),
+                                ),
+                              )
+                              .toList(),
+                        );
+                      },
                     ),
-                  )
-                      .toList(),
-                );
-              },
-            ),
-          ],
+              const SizedBox(height: 32),
+              _DocumentsPagination(dc: dc),
+            ],
+          ),
         ),
-      ),
-    );
+      );
+    });
+  }
+}
+
+class _DocumentsPagination extends StatelessWidget {
+  final DocumentController dc;
+  const _DocumentsPagination({required this.dc});
+
+  List<Widget> _buildPageButtons(int current, int total) {
+    final pagesToShow = <int>{};
+    pagesToShow.add(1);
+    if (total > 0) pagesToShow.add(total);
+    if (current >= 1 && current <= total) pagesToShow.add(current);
+    for (int d = -2; d <= 2; d++) {
+      final p = current + d;
+      if (p >= 1 && p <= total) pagesToShow.add(p);
+    }
+    final sorted = pagesToShow.toList()..sort();
+
+    final widgets = <Widget>[];
+    int? prev;
+    for (final page in sorted) {
+      if (prev != null && page - prev > 1) {
+        widgets.add(
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              '…',
+              style: TextStyle(color: AppTheme.textMuted, fontSize: 14),
+            ),
+          ),
+        );
+      }
+      final isActive = page == current;
+      widgets.add(
+        InkWell(
+          onTap: () => dc.goToPage(page),
+          borderRadius: BorderRadius.circular(8),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            margin: const EdgeInsets.symmetric(horizontal: 3),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: isActive ? AppTheme.accentGreen : AppTheme.bgCardLight,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: isActive ? AppTheme.accentGreen : AppTheme.border,
+              ),
+            ),
+            child: Text(
+              '$page',
+              style: TextStyle(
+                color: isActive ? AppTheme.bgDark : AppTheme.textSecondary,
+                fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
+              ),
+            ),
+          ),
+        ),
+      );
+      prev = page;
+    }
+    return widgets;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Obx(() {
+      final total = dc.totalPages;
+      var current = dc.currentPage.value;
+      if (current > total) current = total;
+      if (current < 1) current = 1;
+      if (total <= 1) return const SizedBox.shrink();
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          if (current > 1)
+            IconButton(
+              onPressed: () => dc.goToPage(current - 1),
+              icon: const Icon(Icons.chevron_left, color: AppTheme.textPrimary),
+            ),
+          const SizedBox(width: 4),
+          ..._buildPageButtons(current, total),
+          const SizedBox(width: 4),
+          if (current < total)
+            IconButton(
+              onPressed: () => dc.goToPage(current + 1),
+              icon: const Icon(Icons.chevron_right, color: AppTheme.textPrimary),
+            ),
+        ],
+      );
+    });
   }
 }
 
@@ -146,7 +243,10 @@ class _DocumentPropertyCard extends StatelessWidget {
         (prop.primaryTenantName != null && prop.primaryTenantName!.isNotEmpty)
             ? prop.primaryTenantName!
             :  AppStrings.notAvailable;
-    final hasImage = prop.imageUrl != null && prop.imageUrl!.trim().isNotEmpty;
+    final imageUrl = (prop.imageUrl ?? '').trim().isNotEmpty
+        ? prop.imageUrl!.trim()
+        : (prop.images.isNotEmpty ? prop.images.first : '');
+    final hasImage = imageUrl.isNotEmpty;
 
     return SizedBox(
       width: width,
@@ -178,54 +278,43 @@ class _DocumentPropertyCard extends StatelessWidget {
             child: SizedBox(
               height: _cardHeight,
               width: double.infinity,
-              child: Stack(
-                fit: StackFit.expand,
+              child: Column(
                 children: [
-                  if (hasImage)
-                    _greyPhoto(
-                      Image.network(
-                        prop.imageUrl!,
-                        fit: BoxFit.cover,
-                        errorBuilder: (c, e, s) => _placeholder(),
-                      ),
-                    )
-                  else
-                    _greyPhoto(_placeholder()),
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    height: 110,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Colors.transparent,
-                            Colors.black.withValues(alpha: 0.75),
-                          ],
-                        ),
-                      ),
-                    ),
+                  Expanded(
+                    child: hasImage
+                        ? _greyPhoto(
+                            WebNetworkImage(
+                              url: imageUrl,
+                              fit: BoxFit.cover,
+                              grey: prop.isDeleted,
+                              errorWidget: (_) => _placeholder(),
+                            ),
+                          )
+                        : _greyPhoto(_placeholder()),
                   ),
-                  Positioned(
-                    left: 12,
-                    right: 12,
-                    bottom: 10,
+                  Container(
+                    width: double.infinity,
+                    color: AppTheme.bgCard,
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          prop.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: AppColors.white,
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
-                          ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                prop.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTheme.heading3.copyWith(fontSize: 15),
+                              ),
+                            ),
+                            if (prop.isDeleted) ...[
+                              const SizedBox(width: 8),
+                              StatusBadge.deleted(),
+                            ],
+                          ],
                         ),
                         const SizedBox(height: 4),
                         Row(
@@ -248,12 +337,6 @@ class _DocumentPropertyCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                  if (prop.isDeleted)
-                    Positioned(
-                      top: 10,
-                      right: 10,
-                      child: StatusBadge.deleted(),
-                    ),
                 ],
               ),
             ),
@@ -281,15 +364,15 @@ class _DocumentPropertyCard extends StatelessWidget {
   Widget _personLabel({required IconData icon, required String text}) {
     return Row(
       children: [
-        Icon(icon, color: Colors.white70, size: 12),
+        Icon(icon, color: AppTheme.textSecondary, size: 12),
         const SizedBox(width: 4),
         Expanded(
           child: Text(
             text,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Colors.white70,
+            style: AppTheme.caption.copyWith(
+              color: AppTheme.textSecondary,
               fontSize: 11,
               fontWeight: FontWeight.w600,
             ),
@@ -515,12 +598,74 @@ class _PropertyDocumentsView extends StatelessWidget {
   }
 
   Widget _buildDocumentCard(BuildContext context, DocumentModel file, bool isSuperAdmin) {
+    final isMobile = MediaQuery.sizeOf(context).width < 600;
+    final typeLabel = Text(
+      file.fileType?.toUpperCase() ?? 'FILE',
+      style: const TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+        color: AppColors.hintGrey,
+      ),
+    );
+    final tagChip = file.tag != null && file.tag!.isNotEmpty
+        ? Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: const Color(0xFFE8F1FD),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(
+              file.tag!,
+              style: const TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF2083D5),
+              ),
+            ),
+          )
+        : null;
+    final dateLabel = file.createdAt != null
+        ? Text(
+            DateFormat('d MMM yyyy').format(file.createdAt!.toLocal()),
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: AppColors.hintGrey,
+            ),
+          )
+        : null;
+    final actions = <Widget>[
+      if ((file.relativePath ?? '').isNotEmpty) ...[
+        _roundIconButton(
+          icon: Icons.visibility_outlined,
+          tooltip: 'Preview',
+          background: Colors.transparent,
+          iconColor: Colors.black,
+          onTap: () => _openDocument(context, file),
+        ),
+        _roundIconButton(
+          icon: Icons.download_rounded,
+          tooltip: 'Download',
+          background: Colors.transparent,
+          iconColor: const Color(0xFF475569),
+          onTap: () => downloadFileWeb(file.relativePath!, file.name),
+        ),
+      ],
+      if (isSuperAdmin && file.isDeletable)
+        _roundIconButton(
+          icon: Icons.delete_outline_rounded,
+          tooltip: 'Delete',
+          background: Colors.transparent,
+          iconColor: const Color(0xFFDC2626),
+          onTap: () => _confirmDelete(context, file),
+        ),
+    ];
     return InkWell(
       borderRadius: BorderRadius.circular(12),
       child: Container(
         margin: const EdgeInsets.only(bottom: 12),
         padding: EdgeInsets.symmetric(
-          horizontal: MediaQuery.sizeOf(context).width < 600 ? 12 : 20,
+          horizontal: isMobile ? 12 : 20,
           vertical: 16,
         ),
         decoration: BoxDecoration(
@@ -544,7 +689,7 @@ class _PropertyDocumentsView extends StatelessWidget {
                 size: 24,
               ),
             ),
-            SizedBox(width: MediaQuery.sizeOf(context).width < 600 ? 10 : 16),
+            SizedBox(width: isMobile ? 10 : 16),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -560,69 +705,65 @@ class _PropertyDocumentsView extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 2),
-                  Row(
-                    children: [
-                      Text(
-                        file.fileType?.toUpperCase() ?? 'FILE',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.hintGrey,
-                        ),
-                      ),
-                      if (file.tag != null && file.tag!.isNotEmpty) ...[
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFE8F1FD),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            file.tag!,
-                            style: const TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFF2083D5),
-                            ),
-                          ),
-                        ),
+                  if (isMobile)
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        typeLabel,
+                        if (tagChip != null) tagChip,
+                        if (dateLabel != null) dateLabel,
                       ],
-                    ],
-                  ),
+                    )
+                  else
+                    Row(
+                      children: [
+                        typeLabel,
+                        if (tagChip != null) ...[
+                          const SizedBox(width: 8),
+                          tagChip,
+                        ],
+                        if (dateLabel != null) ...[
+                          const SizedBox(width: 8),
+                          dateLabel,
+                        ],
+                      ],
+                    ),
                 ],
               ),
             ),
             const SizedBox(width: 8),
-            if ((file.relativePath ?? '').isNotEmpty) ...[
-              _roundIconButton(
-                icon: Icons.visibility_outlined,
-                tooltip: 'Preview',
-                background: Colors.transparent,
-                iconColor: Colors.black,
-                onTap: () => _openDocument(context, file),
-              ),
-              const SizedBox(width: 4),
-              _roundIconButton(
-                icon: Icons.download_rounded,
-                tooltip: 'Download',
-                background: Colors.transparent,
-                iconColor: const Color(0xFF475569),
-                onTap: () => downloadFileWeb(file.relativePath!, file.name),
-              ),
-            ],
-            if (isSuperAdmin && file.isDeletable) ...[
-              const SizedBox(width: 4),
-              _roundIconButton(
-                icon: Icons.delete_outline_rounded,
-                tooltip: 'Delete',
-                background: Colors.transparent,
-                iconColor: const Color(0xFFDC2626),
-                onTap: () => _confirmDelete(context, file),
-              ),
+            if (isMobile)
+              Row(mainAxisSize: MainAxisSize.min, children: actions)
+            else ...[
+              if ((file.relativePath ?? '').isNotEmpty) ...[
+                _roundIconButton(
+                  icon: Icons.visibility_outlined,
+                  tooltip: 'Preview',
+                  background: Colors.transparent,
+                  iconColor: Colors.black,
+                  onTap: () => _openDocument(context, file),
+                ),
+                const SizedBox(width: 4),
+                _roundIconButton(
+                  icon: Icons.download_rounded,
+                  tooltip: 'Download',
+                  background: Colors.transparent,
+                  iconColor: const Color(0xFF475569),
+                  onTap: () => downloadFileWeb(file.relativePath!, file.name),
+                ),
+              ],
+              if (isSuperAdmin && file.isDeletable) ...[
+                const SizedBox(width: 4),
+                _roundIconButton(
+                  icon: Icons.delete_outline_rounded,
+                  tooltip: 'Delete',
+                  background: Colors.transparent,
+                  iconColor: const Color(0xFFDC2626),
+                  onTap: () => _confirmDelete(context, file),
+                ),
+              ],
             ],
           ],
         ),
@@ -876,6 +1017,7 @@ class CreateDocumentDialog extends StatefulWidget {
 class CreateDocumentDialogState extends State<CreateDocumentDialog> {
   PlatformFile? _file;
   bool _uploading = false;
+  CancelToken? _uploadCancel;
 
   DocumentCategory? _category;
   DocumentEntity? _entity;
@@ -906,8 +1048,14 @@ class CreateDocumentDialogState extends State<CreateDocumentDialog> {
     });
   }
 
+  void _stopUpload() {
+    final token = _uploadCancel;
+    if (token != null && !token.isCancelled) token.cancel('Upload cancelled');
+  }
+
   @override
   void dispose() {
+    _stopUpload();
     super.dispose();
   }
 
@@ -919,6 +1067,14 @@ class CreateDocumentDialogState extends State<CreateDocumentDialog> {
     } catch (e) {
       AppToast.error(e.toString());
     }
+  }
+
+  String _entityLabel(DocumentEntity e) {
+    final extra = e.additionalInfo.trim();
+    if (extra.isEmpty || extra.replaceAll(',', '').trim().isEmpty) {
+      return e.name;
+    }
+    return '${e.name} · $extra';
   }
 
   Widget _label(String text) => Padding(
@@ -1098,9 +1254,7 @@ class CreateDocumentDialogState extends State<CreateDocumentDialog> {
                         .map((e) => DropdownMenuItem(
                               value: e,
                               child: Text(
-                                e.additionalInfo.isEmpty
-                                    ? e.name
-                                    : '${e.name} · ${e.additionalInfo}',
+                                _entityLabel(e),
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ))
@@ -1189,7 +1343,10 @@ class CreateDocumentDialogState extends State<CreateDocumentDialog> {
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   TextButton(
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: () {
+                      _stopUpload();
+                      Navigator.pop(context);
+                    },
                     child: const Text('Cancel'),
                   ),
                   const SizedBox(width: 8),
@@ -1237,11 +1394,13 @@ class CreateDocumentDialogState extends State<CreateDocumentDialog> {
       AppToast.error('Please choose a file to upload.');
       return;
     }
+    _uploadCancel = CancelToken();
     setState(() => _uploading = true);
     final ok = await _dc.uploadDocument(
       file: _file!,
       category: category,
       entityId: _entity!.id,
+      cancelToken: _uploadCancel,
     );
     if (!mounted) return;
     setState(() => _uploading = false);

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:get/get.dart';
 import 'package:agremate_admin/network_utils/dio_client.dart';
 import 'package:agremate_admin/network_utils/app_end_points.dart';
+import 'package:agremate_admin/network_utils/media_upload_service.dart';
 import 'package:agremate_admin/modules/auth/controller/auth_controller.dart';
 import 'package:agremate_admin/modules/property/model/property_model.dart';
 import 'package:agremate_admin/modules/property/model/property_stats_model.dart';
@@ -13,8 +14,13 @@ import 'package:agremate_admin/modules/property/view/components/add_property_pan
     show PickedFile;
 import '../model/amenity_model.dart';
 import 'package:agremate_admin/core/utils/app_logger.dart';
+import 'package:agremate_admin/core/widgets/app_toast.dart';
+import 'package:get_storage/get_storage.dart';
 
 class PropertyRepository {
+  static const _imageDocKey = 'agremate_temp_image_doc_ids';
+  static final Map<String, String> _imageDocIds = {};
+  static var _imageDocIdsLoaded = false;
   Future<List<PropertyModel>> getAllProperties({String? category}) async {
     try {
       if (category != null && category.isNotEmpty) {
@@ -368,10 +374,10 @@ class PropertyRepository {
   }
 
   static const int _statusAvailable = 0;
-  static const int _statusRented = 1;
   static const int _statusBooked = 2;
-  static const int _statusRequested = 3;
   static const String _uploadCategory = 'TempPropertyUploads';
+  static const String _propertyImages = 'PropertyImages';
+  static const String _propertyDocuments = 'PropertyDocuments';
 
   int _propertyTypeFor(Map<String, dynamic> data) =>
       (data['propertyType'] as int?) ?? 0;
@@ -396,9 +402,23 @@ class PropertyRepository {
     if (cb != null) cb();
   }
 
-  Future<Map<String, dynamic>> uploadPropertyFile(PickedFile f) async {
+  Future<Map<String, dynamic>> uploadPropertyFile(
+    PickedFile f, {
+    String? category,
+    String? entityId,
+  }) async {
+    if (f.uploadCancelled) {
+      throw Exception('Upload cancelled');
+    }
+    if (f.uploaded != null) {
+      return Map<String, dynamic>.from(f.uploaded!);
+    }
     try {
-      return await _uploadFile(f);
+      return await _uploadFile(
+        f,
+        category: category ?? _uploadCategory,
+        entityId: entityId,
+      );
     } on dio.DioException catch (e) {
       throw Exception(_errorText(e));
     }
@@ -419,11 +439,22 @@ class PropertyRepository {
     required int total,
   }) async {
     final out = <Map<String, dynamic>>[];
+    final pending = <int>[];
     for (var i = 0; i < files.length; i++) {
       final file = files[i];
-      final place = doneBefore + i + 1;
+      if (file.uploadCancelled) {
+        file.uploading = false;
+        _refreshUpload(data);
+        continue;
+      }
       while (file.uploading && file.uploaded == null) {
+        if (file.uploadCancelled) break;
         await Future.delayed(const Duration(milliseconds: 200));
+      }
+      if (file.uploadCancelled) {
+        file.uploading = false;
+        _refreshUpload(data);
+        continue;
       }
       if (file.uploaded != null) {
         file.uploading = false;
@@ -431,7 +462,17 @@ class PropertyRepository {
         out.add(Map<String, dynamic>.from(file.uploaded!));
         continue;
       }
-      while (true) {
+      pending.add(i);
+    }
+
+    var round = List<int>.from(pending);
+    while (round.isNotEmpty) {
+      final failed = <int>[];
+      final errors = <int, String>{};
+      for (final i in round) {
+        final file = files[i];
+        if (file.uploadCancelled) continue;
+        final place = doneBefore + i + 1;
         try {
           file.uploading = true;
           _refreshUpload(data);
@@ -442,6 +483,10 @@ class PropertyRepository {
           );
           final uploaded = await _uploadFile(
             file,
+            category: kind == 'image'
+                ? (data['imageCategory'] as String? ?? _uploadCategory)
+                : (data['documentCategory'] as String? ?? _propertyDocuments),
+            entityId: (data['uploadEntityId'] as String?),
             onSend: (fraction) {
               _report(
                 data,
@@ -454,19 +499,35 @@ class PropertyRepository {
           file.uploading = false;
           _refreshUpload(data);
           out.add(uploaded);
-          break;
         } catch (e) {
           final message = e is dio.DioException
               ? _errorText(e)
               : '$e'.replaceFirst('Exception: ', '');
-          final retry = await _askRetry(data, file.name, message);
-          if (!retry) {
-            file.uploading = false;
-            _refreshUpload(data);
-            throw Exception(message);
-          }
+          file.uploading = false;
+          _refreshUpload(data);
+          if (message.toLowerCase().contains('still processing')) continue;
+          if (!message.startsWith('FAILED:')) continue;
+          failed.add(i);
+          errors[i] = message.replaceFirst('FAILED:', '').trim();
         }
       }
+      if (failed.isEmpty) break;
+      final retryIndexes = <int>[];
+      for (final i in failed) {
+        final file = files[i];
+        if (file.uploaded != null || file.uploadCancelled) continue;
+        final retry = await _askRetry(data, file.name, errors[i] ?? '');
+        if (!retry) {
+          file.uploadCancelled = true;
+          file.uploading = false;
+          file.uploaded = null;
+          continue;
+        }
+        retryIndexes.add(i);
+      }
+      _refreshUpload(data);
+      if (retryIndexes.isEmpty) break;
+      round = retryIndexes;
     }
     return out;
   }
@@ -474,39 +535,86 @@ class PropertyRepository {
   Future<Map<String, dynamic>> _uploadFile(
       PickedFile f, {
         String category = _uploadCategory,
+        String? entityId,
         void Function(double fraction)? onSend,
       }) async {
-    final form = dio.FormData.fromMap({
-      'documentCategory': category,
-      'files': dio.MultipartFile.fromBytes(f.bytes, filename: f.name),
-    });
-    final response = await DioClient.instance.post(
-      AppEndpoints.uploadDoc,
-      data: form,
-      onSendProgress: (sent, total) {
-        if (onSend == null || total <= 0) return;
-        onSend(sent / total);
-      },
+    final m = await MediaUploadService().uploadOne(
+      documentCategory: category,
+      id: entityId,
+      fileName: f.name,
+      bytes: f.bytes,
+      onSend: onSend,
     );
     AppLogger.d('PropertyRepository', '_uploadFile success');
 
-    dynamic r = response.data;
-    if (r is Map && r['result'] != null) r = r['result'];
-    if (r is List && r.isNotEmpty) r = r.first;
-    final m = Map<String, dynamic>.from(r as Map);
+    final url = _firstUploadText(m, const [
+      'originalUrl',
+      'absolutePath',
+      'thumbnailUrl',
+      'fileUrl',
+      'url',
+      'relativePath',
+    ]);
+    final thumb = _firstUploadText(m, const [
+      'thumbnailUrl',
+      'originalUrl',
+      'absolutePath',
+    ]);
 
-    return {
-      'id': m['id'],
+    final uploaded = {
+      'id': m['id'] ?? m['documentId'] ?? m['documentDetailId'],
       'fileName': m['fileName'] ?? f.name,
-      'absolutePath': m['absolutePath'] ?? '',
-      'relativePath': m['relativePath'] ?? '',
-      'thumbnailUrl': m['thumbnailUrl'] ?? '',
-      'originalUrl': m['originalUrl'] ?? '',
+      'absolutePath': url,
+      'relativePath': _firstUploadText(m, const ['relativePath']),
+      'thumbnailUrl': thumb,
+      'originalUrl': url,
       'uploadedTime':
       m['uploadedTime'] ?? DateTime.now().toUtc().toIso8601String(),
       'isDeletable': true,
       'isCover': m['isCover'] == true,
     };
+    _rememberUploadedImage(uploaded);
+    return uploaded;
+  }
+
+  void _rememberUploadedImage(Map<String, dynamic> image) {
+    final docId = (image['id'] ?? '').toString().trim();
+    if (docId.isEmpty) return;
+    final uploadId = _tempUploadId(_firstUploadText(image, const [
+      'originalUrl',
+      'absolutePath',
+      'thumbnailUrl',
+      'relativePath',
+      'fileUrl',
+      'url',
+    ]));
+    if (uploadId == null || uploadId.toLowerCase() == docId.toLowerCase()) return;
+    _rememberImageDocId(uploadId, docId);
+  }
+
+  String _firstUploadText(Map m, List<String> keys) {
+    for (final key in keys) {
+      final value = m[key]?.toString().trim() ?? '';
+      if (value.isNotEmpty && value.toLowerCase() != 'null') return value;
+    }
+    return '';
+  }
+
+  List<Map<String, dynamic>> _imagesForRequest(
+    List<Map<String, dynamic>> images,
+  ) {
+    return [
+      for (final img in images)
+        if ((img['id'] ?? '').toString().trim().isNotEmpty ||
+            _firstUploadText(img, const [
+              'originalUrl',
+              'absolutePath',
+              'thumbnailUrl',
+              'fileUrl',
+              'url',
+            ]).isNotEmpty)
+          img,
+    ];
   }
 
   String? _applyCover(List<Map<String, dynamic>> images, dynamic coverIndex) {
@@ -569,6 +677,8 @@ class PropertyRepository {
   Future<void> createProperty(Map<String, dynamic> data) async {
     try {
       AppLogger.i('PropertyRepository', 'Create property API started');
+      data['imageCategory'] ??= _uploadCategory;
+      data['documentCategory'] ??= _uploadCategory;
       final photos = (data['photos'] as List<PickedFile>? ?? []);
       final docs = (data['documents'] as List<PickedFile>? ?? []);
       final uploadTotal = photos.length + docs.length;
@@ -612,7 +722,8 @@ class PropertyRepository {
       final tenant = data['tenant'] as Map<String, dynamic>?;
       final landlord = data['landlord'] as Map<String, dynamic>?;
 
-      final coverId = _applyCover(images, data['coverIndex']);
+      final linkedImages = _imagesForRequest(images);
+      final coverId = _applyCover(linkedImages, data['coverIndex']);
       final body = <String, dynamic>{
         'name': data['name'],
         'description': data['description'],
@@ -623,11 +734,11 @@ class PropertyRepository {
           'floor': data['floorNumber'],
           'doorNumber': data['doorNumber'],
         },
-        'status': tenant != null ? _statusRented : _statusAvailable,
+        'status': tenant != null ? _statusBooked : _statusAvailable,
         'amenityIds': amenityIds,
         'amenitiesDetails': amenitiesDetails,
         'documents': documents,
-        'images': images,
+        'images': linkedImages,
         if (coverId != null) 'coverImageDocumentDetailId': coverId,
         'isSelfOwned': true,
         if (landlord != null) ...{
@@ -684,6 +795,8 @@ class PropertyRepository {
   Future<void> createPgProperty(Map<String, dynamic> data) async {
     try {
       AppLogger.i('PropertyRepository', 'Create PG property API started');
+      data['imageCategory'] ??= _uploadCategory;
+      data['documentCategory'] ??= _uploadCategory;
       final photos = (data['photos'] as List<PickedFile>? ?? []);
       final docs = (data['documents'] as List<PickedFile>? ?? []);
       final uploadTotal = photos.length + docs.length;
@@ -743,13 +856,15 @@ class PropertyRepository {
         'houseRules': data['houseRules'] ?? <String>[],
         'amenityIds': amenityIds,
         'floors': data['floors'] ?? <Map<String, dynamic>>[],
-        if (images.isNotEmpty) 'images': images,
-        if (_applyCover(images, data['coverIndex']) != null)
-          'coverImageDocumentDetailId': _applyCover(images, data['coverIndex']),
+        if (_imagesForRequest(images).isNotEmpty)
+          'images': _imagesForRequest(images),
+        if (_applyCover(_imagesForRequest(images), data['coverIndex']) != null)
+          'coverImageDocumentDetailId':
+              _applyCover(_imagesForRequest(images), data['coverIndex']),
         if (documents.isNotEmpty) 'documents': documents,
       };
 
-      AppLogger.i('PropertyRepository', 'Creating PG property payload: $body');
+      AppLogger.i('PropertyRepository', 'Creating PG property');
 
       final response = await DioClient.instance.post(
         '${AppEndpoints.adminDashboardProperties}?category=PG',
@@ -775,6 +890,9 @@ class PropertyRepository {
   Future<void> updatePgProperty(String propertyId, Map<String, dynamic> data) async {
     try {
       AppLogger.i('PropertyRepository', 'Update PG property API started id=$propertyId');
+      data['imageCategory'] ??= _propertyImages;
+      data['documentCategory'] ??= _propertyDocuments;
+      data['uploadEntityId'] ??= propertyId;
 
       final existingPg = await getPropertyById(propertyId);
       final rawPgImages = existingPg.rawJson['images'] is List
@@ -812,6 +930,7 @@ class PropertyRepository {
           .toList();
       final amenityIds = selected.map((a) => a['id'].toString()).toList();
 
+      await _resolveTempImageIds(images);
       final rentAmt = (data['rent'] as num?)?.toInt() ?? 0;
       var advAmt = (data['advance'] as num?)?.toInt() ?? 0;
       if (advAmt < rentAmt) advAmt = rentAmt;
@@ -846,15 +965,16 @@ class PropertyRepository {
         'amenityIds': amenityIds,
         'amenitiesDetails': <Map<String, dynamic>>[],
         'documents': documents,
-        if (_applyCover(images, data['coverIndex']) != null)
-          'coverImageDocumentDetailId': _applyCover(images, data['coverIndex']),
-        'images': images,
+        if (_applyCover(_imagesForRequest(images), data['coverIndex']) != null)
+          'coverImageDocumentDetailId':
+              _applyCover(_imagesForRequest(images), data['coverIndex']),
+        'images': _imagesForRequest(images),
         'isSelfOwned': data['isSelfOwned'] ?? true,
         'extraProperties': data['extraProperties'],
         if (data['floors'] != null) 'floors': data['floors'],
       };
 
-      AppLogger.i('PropertyRepository', 'Update PG property payload: $body');
+      AppLogger.i('PropertyRepository', 'Update PG property id=$propertyId');
 
       final response = await DioClient.instance.put(
         '${AppEndpoints.adminDashboardProperties}/$propertyId',
@@ -894,6 +1014,13 @@ class PropertyRepository {
 
   Map<String, dynamic> _imageObject(String url, [List rawImages = const []]) {
     for (final e in rawImages) {
+      if (e is String) {
+        final s = e.trim();
+        if (s.isNotEmpty && (s == url || url.endsWith(s) || s.endsWith(url))) {
+          return _imageObject(s);
+        }
+        continue;
+      }
       if (e is! Map) continue;
       final candidates = [
         e['absolutePath'],
@@ -903,13 +1030,15 @@ class PropertyRepository {
         e['url'],
         e['relativePath'],
       ].map((v) => v?.toString().trim() ?? '').where((v) => v.isNotEmpty);
-      if (candidates.any((c) => c == url || url.endsWith(c))) {
+      if (candidates.any((c) => c == url || url.endsWith(c) || c.endsWith(url))) {
         return _documentObject(e);
       }
     }
     final i = url.indexOf('.amazonaws.com/');
     final rel = i == -1 ? url : url.substring(i + '.amazonaws.com/'.length);
+    final id = _idFromMediaUrl(url);
     return {
+      if (id != null) 'id': id,
       'fileName': rel.split('/').last,
       'absolutePath': url,
       'relativePath': rel,
@@ -920,20 +1049,154 @@ class PropertyRepository {
     };
   }
 
+  String? _tempUploadId(String url) {
+    if (!url.toLowerCase().contains('/properties/temp/')) return null;
+    return _idFromMediaUrl(url);
+  }
+
+  void _loadImageDocIds() {
+    if (_imageDocIdsLoaded) return;
+    _imageDocIdsLoaded = true;
+    final raw = GetStorage().read(_imageDocKey);
+    if (raw is! Map) return;
+    raw.forEach((key, value) {
+      final uploadId = key.toString().trim().toLowerCase();
+      final docId = value?.toString().trim() ?? '';
+      if (uploadId.isEmpty || docId.isEmpty) return;
+      _imageDocIds[uploadId] = docId;
+    });
+  }
+
+  void _rememberImageDocId(String uploadId, String docId) {
+    _loadImageDocIds();
+    final key = uploadId.trim().toLowerCase();
+    final value = docId.trim();
+    if (key.isEmpty || value.isEmpty || key == value.toLowerCase()) return;
+    if (_imageDocIds[key] == value) return;
+    _imageDocIds[key] = value;
+    try {
+      GetStorage().write(_imageDocKey, Map<String, String>.from(_imageDocIds));
+    } catch (e) {
+      AppLogger.w('PropertyRepository', 'Could not store image document id: $e');
+    }
+  }
+
+  Future<void> _resolveTempImageIds(List<Map<String, dynamic>> images) async {
+    _loadImageDocIds();
+    final pending = <String>[];
+    var resolved = 0;
+    for (final img in images) {
+      final uploadId = _tempUploadId(_firstUploadText(img, const [
+        'originalUrl',
+        'absolutePath',
+        'thumbnailUrl',
+        'fileUrl',
+        'url',
+        'relativePath',
+      ]));
+      if (uploadId == null) continue;
+      final known = _imageDocIds[uploadId.toLowerCase()];
+      if (known != null && known.isNotEmpty) {
+        img['id'] = known;
+        resolved++;
+        continue;
+      }
+      pending.add(uploadId);
+    }
+    if (pending.isNotEmpty) {
+      final found = await MediaUploadService().documentIdsByUploadId(pending);
+      for (final img in images) {
+        final uploadId = _tempUploadId(_firstUploadText(img, const [
+          'originalUrl',
+          'absolutePath',
+          'thumbnailUrl',
+          'fileUrl',
+          'url',
+          'relativePath',
+        ]));
+        if (uploadId == null) continue;
+        final docId = found[uploadId.toLowerCase()];
+        if (docId == null || docId.isEmpty) continue;
+        img['id'] = docId;
+        _rememberImageDocId(uploadId, docId);
+        resolved++;
+      }
+    }
+    if (resolved > 0) {
+      AppLogger.i(
+        'PropertyRepository',
+        'Resolved temporary image document ids count=$resolved',
+      );
+    }
+  }
+
+  String? _idFromMediaUrl(String url, {String? propertyId}) {
+    final matches = RegExp(
+      r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}',
+    ).allMatches(url).toList();
+    for (final match in matches.reversed) {
+      final id = match.group(0) ?? '';
+      if (id.isEmpty) continue;
+      if (propertyId != null &&
+          id.toLowerCase() == propertyId.toLowerCase()) {
+        continue;
+      }
+      return id;
+    }
+    return null;
+  }
+
+  void _ensureImageIds(List<Map<String, dynamic>> images, String propertyId) {
+    for (final img in images) {
+      if ((img['id'] ?? '').toString().trim().isNotEmpty) continue;
+      final fromUrl = _idFromMediaUrl(
+        _firstUploadText(img, const [
+          'originalUrl',
+          'absolutePath',
+          'thumbnailUrl',
+          'fileUrl',
+          'url',
+        ]),
+        propertyId: propertyId,
+      );
+      if (fromUrl != null) img['id'] = fromUrl;
+    }
+  }
+
+  dynamic _imagesFieldForUpdate(
+    List<Map<String, dynamic>> images,
+    Map data,
+    List rawImages,
+  ) {
+    final linked = _imagesForRequest(images);
+    if (linked.isNotEmpty) return linked;
+    final existingUrls = data['existingImages'] as List? ?? [];
+    if (existingUrls.isNotEmpty) {
+      return [
+        for (final u in existingUrls) _imageObject(u.toString(), rawImages),
+      ];
+    }
+    if (rawImages.isNotEmpty) return [];
+    return null;
+  }
+
   Future<void> updateProperty(PropertyModel existing, Map<String, dynamic> data) async {
     try {
-      if (existing.status != PropertyStatus.available &&
-          existing.status != PropertyStatus.rented &&
-          existing.status != PropertyStatus.booked &&
-          existing.status != PropertyStatus.requested) {
+      data['imageCategory'] ??= _propertyImages;
+      data['documentCategory'] ??= _propertyDocuments;
+      data['uploadEntityId'] ??= existing.id;
+      if (existing.status == PropertyStatus.pendingDeletion) {
         throw Exception(
           'Editing "${existing.statusLabel}" properties is not supported yet.',
         );
       }
-      final raw = existing.rawJson;
+      final latest = await getPropertyById(existing.id);
+      final raw =
+          latest.rawJson.isNotEmpty ? latest.rawJson : existing.rawJson;
 
       final rawImages = raw['images'] is List ? raw['images'] as List : const [];
       final images = _keptImages(data, rawImages);
+      _ensureImageIds(images, existing.id);
       final documents = <Map<String, dynamic>>[
         for (final d in (data['existingDocuments'] as List? ?? []))
           if (d is Map) _documentObject(d),
@@ -983,6 +1246,16 @@ class PropertyRepository {
           ? Map<String, dynamic>.from(raw['tenant'])
           : <String, dynamic>{};
 
+      final linkedImages = _imagesFieldForUpdate(images, data, rawImages);
+      final linkedImageMaps = <Map<String, dynamic>>[
+        if (linkedImages is List)
+          for (final item in linkedImages)
+            if (item is Map) Map<String, dynamic>.from(item),
+      ];
+      _ensureImageIds(linkedImageMaps, existing.id);
+      await _resolveTempImageIds(linkedImageMaps);
+      final coverId = _applyCover(linkedImageMaps, data['coverIndex']);
+
       final body = <String, dynamic>{
         'name': data['name'],
         'description': data['description'],
@@ -993,13 +1266,12 @@ class PropertyRepository {
           'floor': data['floorNumber'],
           'doorNumber': data['doorNumber'],
         },
-        'status': _statusForUpdate(existing, tenant),
+        if (!_hasTenantDetails(tenant)) 'status': existing.statusIndex,
         'amenityIds': amenityIds,
         'amenitiesDetails': amenitiesDetails,
         'documents': documents,
-        'images': images,
-        if (_applyCover(images, data['coverIndex']) != null)
-          'coverImageDocumentDetailId': _applyCover(images, data['coverIndex']),
+        if (linkedImages != null) 'images': linkedImageMaps,
+        if (coverId != null) 'coverImageDocumentDetailId': coverId,
         'isSelfOwned': raw['isSelfOwned'] ?? true,
         if (landlord != null) ...{
           'landlordId': (raw['landlord'] is Map ? raw['landlord']['id'] : null) ??
@@ -1034,9 +1306,10 @@ class PropertyRepository {
         if (data['squareFeetArea'] != null) 'squareFeetArea': data['squareFeetArea'],
         'contractReference': raw['contractReference']?.toString() ?? '',
       };
-      AppLogger.i('PropertyRepository',
-          'Update docs count=${documents.length}: ${jsonEncode(documents)}');
-      AppLogger.i('PropertyRepository', 'IMAGES >> ${jsonEncode(images)}');
+      AppLogger.i(
+        'PropertyRepository',
+        'Update docs count=${documents.length} images count=${linkedImageMaps.length}',
+      );
 
       final response = await DioClient.instance.put(
         '${AppEndpoints.adminDashboardProperties}/${existing.id}',
@@ -1056,7 +1329,7 @@ class PropertyRepository {
       final response = await DioClient.instance.delete(
         '${AppEndpoints.adminDashboardProperties}/$id',
       );
-      AppLogger.i('PropertyRepository', 'deleteProperty Response: ${response.data}');
+      AppLogger.i('PropertyRepository', 'deleteProperty status=${response.statusCode}');
       final d = response.data;
       if (d is Map) {
         if (d['status'] == false) {
@@ -1083,18 +1356,13 @@ class PropertyRepository {
     }
   }
 
-  int _statusForUpdate(PropertyModel existing, Map<String, dynamic>? tenant) {
-    if (existing.status == PropertyStatus.requested) {
-      return _intOrNull(existing.rawJson['status']) ?? _statusRequested;
-    }
-    if (existing.status == PropertyStatus.booked) {
-      final raw = existing.rawJson['status'];
-      if (raw is num) return raw.toInt();
-      final parsed = int.tryParse(raw?.toString() ?? '');
-      if (parsed != null) return parsed;
-      return _statusBooked;
-    }
-    return tenant != null ? _statusRented : _statusAvailable;
+  bool _hasTenantDetails(Map<String, dynamic>? tenant) {
+    if (tenant == null) return false;
+    final name =
+        (tenant['name'] ?? tenant['fullName'] ?? '').toString().trim();
+    final phone =
+        (tenant['phone'] ?? tenant['phoneNumber'] ?? '').toString().trim();
+    return name.isNotEmpty || phone.isNotEmpty;
   }
 
   int? _intOrNull(dynamic v) {

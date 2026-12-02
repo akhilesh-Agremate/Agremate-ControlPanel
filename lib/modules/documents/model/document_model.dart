@@ -13,8 +13,8 @@ class DocumentModel {
   final String? propertyName;
   final String? thumbnailUrl;
   final String? relativePath;
-  final DateTime createdAt;
-  final DateTime modifiedAt;
+  final DateTime? createdAt;
+  final DateTime? modifiedAt;
   final List<String> candidateIds;
   final bool isDeletable;
   final bool isSuperAdmin;
@@ -35,8 +35,8 @@ class DocumentModel {
     this.fileType,
     this.sizeKb,
     this.candidateIds = const [],
-    required this.createdAt,
-    required this.modifiedAt,
+    this.createdAt,
+    this.modifiedAt,
     this.isDeletable = false,
     this.isSuperAdmin = false,
     this.tag,
@@ -71,9 +71,9 @@ class DocumentModel {
         lower.contains('.gif') ||
         lower.contains('.webp');
     final uploaded = DateTime.tryParse(
-          (json['uploadedDate'] ?? json['createdDate'] ?? '').toString(),
-        ) ??
-        DateTime.now();
+      (json['uploadedDate'] ?? json['createdDate'] ?? json['createdAt'] ?? '')
+          .toString(),
+    );
 
     final candidateIds = <String>[];
     for (final key in [
@@ -173,13 +173,14 @@ class DocumentModel {
         lower.endsWith('.webp');
 
     final uploaded = DateTime.tryParse(
-          (detail['uploadedTime'] ??
-                  detail['uploadedDate'] ??
-                  json['createdAt'] ??
-                  '')
-              .toString(),
-        ) ??
-        DateTime.now();
+      (detail['createdDate'] ??
+              json['createdDate'] ??
+              detail['uploadedTime'] ??
+              detail['uploadedDate'] ??
+              json['createdAt'] ??
+              '')
+          .toString(),
+    );
 
     final candidateIds = <String>[];
     for (final v in [

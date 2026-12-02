@@ -29,6 +29,7 @@ class PropertyController extends GetxController {
   final properties = <PropertyModel>[].obs;
   final filteredProperties = <PropertyModel>[].obs;
   final selectedCategoryFilter = PropertyCategoryFilter.all.obs;
+  final selectedStatus = ''.obs;
   final currentPage = 1.obs;
   final searchQuery = ''.obs;
   final isLoading = true.obs;
@@ -127,9 +128,9 @@ class PropertyController extends GetxController {
     return int.tryParse(s) == null ? s : '';
   }
 
-  Timer? _autoRefreshTimer;
   bool _usersLoading = false;
   bool _usersLoaded = false;
+  bool _propertiesBusy = false;
   final isLandlordsLoading = false.obs;
   final isTenantsLoading = false.obs;
 
@@ -166,23 +167,112 @@ class PropertyController extends GetxController {
     _applyFilters();
   }
 
-  void _applyFilters({bool resetPage = true}) {
-    var result = properties.toList();
+  void setStatusFilter(String status) {
+    selectedStatus.value = status;
+    _applyFilters();
+  }
 
+  List<PropertyModel> _categoryProperties() {
+    final result = properties.toList();
     if (selectedCategoryFilter.value == PropertyCategoryFilter.pg) {
-      result = result.where((p) => p.isPg).toList();
-    } else if (selectedCategoryFilter.value ==
-        PropertyCategoryFilter.individual) {
-      result = result.where((p) => p.isIndividual).toList();
+      return result.where((p) => p.isPg).toList();
+    }
+    if (selectedCategoryFilter.value == PropertyCategoryFilter.individual) {
+      return result.where((p) => p.isIndividual).toList();
+    }
+    return result;
+  }
+
+  List<MapEntry<String, int>> get statusCounts {
+    final counts = <String, int>{};
+    var deleted = 0;
+    for (final p in _categoryProperties()) {
+      if (p.isDeleted) {
+        deleted++;
+        continue;
+      }
+      final name = p.statusLabel.trim();
+      if (name.isEmpty) continue;
+      counts[name] = (counts[name] ?? 0) + 1;
+    }
+    final items = counts.entries.toList();
+    if (deleted > 0) items.add(MapEntry('Deleted', deleted));
+    return items;
+  }
+
+  void _applyFilters({bool resetPage = true}) {
+    var result = _categoryProperties();
+
+    final status = selectedStatus.value.trim();
+    if (status.isNotEmpty) {
+      if (status.toLowerCase() == 'deleted') {
+        result = result.where((p) => p.isDeleted).toList();
+      } else {
+        result = result
+            .where(
+              (p) =>
+                  !p.isDeleted &&
+                  p.statusLabel.toLowerCase() == status.toLowerCase(),
+            )
+            .toList();
+      }
     }
 
     final query = searchQuery.value.trim().toLowerCase();
     if (query.isNotEmpty) {
+      final landlordIds = <String>{};
+      final landlordPropertyIds = <String>{};
+      for (final l in landlords) {
+        if (!l.name.toLowerCase().contains(query)) continue;
+        if (l.id.isNotEmpty) landlordIds.add(l.id.toLowerCase());
+        for (final lp in l.properties) {
+          if (lp.id.isNotEmpty) landlordPropertyIds.add(lp.id);
+        }
+      }
+      final tenantIds = <String>{};
+      final tenantPropertyIds = <String>{};
+      for (final t in tenants) {
+        if (!t.name.toLowerCase().contains(query)) continue;
+        if (t.id.isNotEmpty) tenantIds.add(t.id.toLowerCase());
+        if (t.propertyId.isNotEmpty) tenantPropertyIds.add(t.propertyId);
+      }
       result = result.where((p) {
+        final place = p.rawJson['placeDetails'];
+        final location = place is Map
+            ? (place['address'] ?? place['city'] ?? '').toString()
+            : '';
+        var tenantLinked = tenantPropertyIds.contains(p.id);
+        if (!tenantLinked) {
+          for (final id in p.tenantIds) {
+            if (tenantIds.contains(id.toLowerCase())) {
+              tenantLinked = true;
+              break;
+            }
+          }
+        }
+        var rawTenant = false;
+        final rawTenants = p.rawJson['tenants'];
+        if (rawTenants is List) {
+          for (final t in rawTenants) {
+            if (t is Map) {
+              final n = (t['name'] ?? t['fullName'] ?? '').toString().toLowerCase();
+              if (n.contains(query)) {
+                rawTenant = true;
+                break;
+              }
+            }
+          }
+        }
         return p.name.toLowerCase().contains(query) ||
+            p.address.address.toLowerCase().contains(query) ||
+            p.city.toLowerCase().contains(query) ||
+            location.toLowerCase().contains(query) ||
             p.landlordName.toLowerCase().contains(query) ||
+            landlordIds.contains(p.landlordId.toLowerCase()) ||
+            landlordPropertyIds.contains(p.id) ||
             (p.primaryTenantName?.toLowerCase().contains(query) ?? false) ||
-            p.address.address.toLowerCase().contains(query);
+            tenantLinked ||
+            rawTenant;
       }).toList();
     }
 
@@ -198,9 +288,6 @@ class PropertyController extends GetxController {
   void onInit() {
     super.onInit();
     fetchProperties();
-    _autoRefreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      refreshProperties();
-    });
     ever(currentPage, (_) {
       if (scrollController.hasClients) {
         scrollController.animateTo(
@@ -217,25 +304,28 @@ class PropertyController extends GetxController {
   }
 
   Future<void> refreshProperties() async {
+    if (_propertiesBusy || isRefreshing.value) return;
     try {
       isRefreshing.value = true;
+      _propertiesBusy = true;
       final fetched = await _repository.getAllProperties();
       final prevCount = properties.length;
       properties.assignAll(fetched);
       _applyFilters(resetPage: false);
       _buildDependentLists();
-      await fetchStats();
+      await fetchStats(force: true);
       _refreshKpiStats();
-      if (_usersLoaded) unawaited(_refreshUsersQuick());
       if (currentPage.value > totalPages) currentPage.value = totalPages;
       if (fetched.length > prevCount) {
         AppToast.success(
           '${fetched.length - prevCount} new propert${fetched.length - prevCount == 1 ? "y" : "ies"} added',
         );
       }
+      _applyRememberedCovers();
     } catch (_) {
     } finally {
       isRefreshing.value = false;
+      _propertiesBusy = false;
     }
   }
 
@@ -278,11 +368,28 @@ class PropertyController extends GetxController {
       AppToast.error('Selected image not found. Please refresh.');
       return;
     }
+    var coverUrl = '';
+    for (var i = 0; i < property.imageIds.length; i++) {
+      if (property.imageIds[i].toLowerCase() == documentId.toLowerCase() &&
+          i < property.images.length) {
+        coverUrl = property.images[i];
+        break;
+      }
+    }
     try {
       await _repository.setCoverImage(property.id, documentId);
       final detail = await _repository.getPropertyById(property.id);
       if (property.isDeleted) detail.isDeleted = true;
+      if (coverUrl.isNotEmpty) {
+        final imgs = List<String>.from(detail.images);
+        imgs.remove(coverUrl);
+        imgs.insert(0, coverUrl);
+        detail.images = imgs;
+        detail.imageUrl = coverUrl;
+      }
       selectedProperty.value = detail;
+      _rememberCover(detail.id, detail.imageUrl ?? coverUrl);
+      _applyRememberedCovers();
       unawaited(refreshProperties());
       AppToast.success('Cover image updated');
     } catch (e) {
@@ -290,16 +397,30 @@ class PropertyController extends GetxController {
     }
   }
 
-  Future<void> deleteProperty(String id) async {
-    if (Get.isRegistered<AuthController>()) {
-      final auth = Get.find<AuthController>();
-      if (auth.isTenant) {
-        AppToast.error(
-          'You do not have permission to delete properties',
-        );
-        return;
-      }
+  final _coverById = <String, String>{};
+
+  void _rememberCover(String id, String url) {
+    final clean = url.trim();
+    if (id.trim().isEmpty || clean.isEmpty) return;
+    _coverById[id.trim().toLowerCase()] = clean;
+  }
+
+  void _applyRememberedCovers() {
+    if (_coverById.isEmpty) return;
+    for (final p in properties) {
+      final url = _coverById[p.id.trim().toLowerCase()];
+      if (url == null || url.isEmpty || p.imageUrl == url) continue;
+      final next = List<String>.from(p.images);
+      next.remove(url);
+      next.insert(0, url);
+      p.images = next;
+      p.imageUrl = url;
     }
+    properties.refresh();
+    filteredProperties.refresh();
+  }
+
+  Future<void> deleteProperty(String id) async {
     try {
       final message = await _repository.deleteProperty(id);
       properties.removeWhere((p) => p.id == id);
@@ -321,20 +442,27 @@ class PropertyController extends GetxController {
     fetchBhkTypes();
   }
 
-  Future<void> fetchProperties() async {
+  Future<void> fetchProperties({bool force = false}) async {
+    if (_propertiesBusy) return;
+    if (!force && properties.isNotEmpty) {
+      await _restoreDetailIfNeeded();
+      return;
+    }
     try {
       isLoading.value = true;
+      _propertiesBusy = true;
       currentPage.value = 1;
       final fetched = await _repository.getAllProperties();
       properties.assignAll(fetched);
       _applyFilters();
       _buildDependentLists();
-      await fetchStats();
+      await fetchStats(force: force || stats.value == null);
       _refreshKpiStats();
     } catch (e) {
       AppToast.error('Failed to fetch properties: $e');
     } finally {
       isLoading.value = false;
+      _propertiesBusy = false;
       await _restoreDetailIfNeeded();
     }
   }
@@ -343,6 +471,7 @@ class PropertyController extends GetxController {
     if (selectedProperty.value != null) return;
     if (!Get.isRegistered<NavigationController>()) return;
     final id = Get.find<NavigationController>().propertyDetailId;
+      _applyRememberedCovers();
     if (id == null || id.isEmpty) return;
     PropertyModel? match;
     for (final p in properties) {
@@ -403,7 +532,8 @@ class PropertyController extends GetxController {
   void _buildDependentLists() {
   }
 
-  Future<void> fetchStats() async {
+  Future<void> fetchStats({bool force = false}) async {
+    if (!force && stats.value != null) return;
     try {
       stats.value = await _repository.getPropertyStats();
     } catch (e) {
@@ -790,7 +920,6 @@ class PropertyController extends GetxController {
 
   @override
   void onClose() {
-    _autoRefreshTimer?.cancel();
     scrollController.dispose();
     super.onClose();
   }

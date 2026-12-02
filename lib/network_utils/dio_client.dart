@@ -57,6 +57,21 @@ class DioClient {
                 Get.offAllNamed(AppRoutes.login);
               }
             }
+            final code = e.response?.statusCode ?? 0;
+            if (code >= 500) {
+              const message =
+                  'Something went wrong. Please try again later.';
+              e.response?.data = {'message': message, 'status': false};
+              handler.next(
+                DioException(
+                  requestOptions: e.requestOptions,
+                  response: e.response,
+                  type: DioExceptionType.badResponse,
+                  message: message,
+                ),
+              );
+              return;
+            }
             handler.next(e);
           },
         ),

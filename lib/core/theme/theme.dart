@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 class AppTheme {
   static const Color brandSteelBlue = Color(0xFF2083D5);
@@ -117,7 +116,9 @@ class AppTheme {
         error: brandRed,
         onSurface: textPrimary,
       ),
-      textTheme: GoogleFonts.montserratTextTheme().apply(
+      fontFamily: 'Montserrat',
+      textTheme: ThemeData.light().textTheme.apply(
+        fontFamily: 'Montserrat',
         bodyColor: textPrimary,
         displayColor: textPrimary,
       ),
@@ -168,43 +169,50 @@ class AppTheme {
     );
   }
 
-  static TextStyle get heading1 => GoogleFonts.montserrat(
+  static TextStyle get heading1 => const TextStyle(
+    fontFamily: 'Montserrat',
     fontSize: 28,
     fontWeight: FontWeight.w700,
     color: textPrimary,
   );
 
-  static TextStyle get heading2 => GoogleFonts.montserrat(
+  static TextStyle get heading2 => const TextStyle(
+    fontFamily: 'Montserrat',
     fontSize: 22,
     fontWeight: FontWeight.w600,
     color: textPrimary,
   );
 
-  static TextStyle get heading3 => GoogleFonts.montserrat(
+  static TextStyle get heading3 => const TextStyle(
+    fontFamily: 'Montserrat',
     fontSize: 16,
     fontWeight: FontWeight.w600,
     color: textPrimary,
   );
 
-  static TextStyle get bodyText => GoogleFonts.montserrat(
+  static TextStyle get bodyText => const TextStyle(
+    fontFamily: 'Montserrat',
     fontSize: 14,
     fontWeight: FontWeight.w400,
     color: textSecondary,
   );
 
-  static TextStyle get caption => GoogleFonts.montserrat(
+  static TextStyle get caption => const TextStyle(
+    fontFamily: 'Montserrat',
     fontSize: 12,
     fontWeight: FontWeight.w400,
     color: textMuted,
   );
 
-  static TextStyle get kpiValue => GoogleFonts.montserrat(
+  static TextStyle get kpiValue => const TextStyle(
+    fontFamily: 'Montserrat',
     fontSize: 32,
     fontWeight: FontWeight.w700,
     color: textPrimary,
   );
 
-  static TextStyle get kpiLabel => GoogleFonts.montserrat(
+  static TextStyle get kpiLabel => const TextStyle(
+    fontFamily: 'Montserrat',
     fontSize: 11,
     fontWeight: FontWeight.w600,
     color: textMuted,

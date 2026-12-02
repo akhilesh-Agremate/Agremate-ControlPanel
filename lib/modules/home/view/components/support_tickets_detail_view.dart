@@ -203,6 +203,52 @@ class _TicketCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = Get.find<HomeController>();
+    final isMobile = MediaQuery.sizeOf(context).width < 600;
+    final statusBar = Container(
+      width: 5,
+      height: isMobile ? 48 : 64,
+      decoration: BoxDecoration(
+        color: _statusColor(ticket.status),
+        borderRadius: BorderRadius.circular(4),
+      ),
+    );
+    final info = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '${ticket.ticketNumber}  •  ${ticket.title}',
+          maxLines: isMobile ? 2 : 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppTheme.heading3.copyWith(fontSize: 15),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          '${ticket.raisedByName} (${ticket.raisedByRole})'
+          '${ticket.raisedByPhone.isNotEmpty ? ' • ${ticket.raisedByPhone}' : ''}',
+          style: AppTheme.caption,
+        ),
+        const SizedBox(height: 2),
+        Text(_fmt(ticket.createdAt), style: AppTheme.caption),
+      ],
+    );
+    final chips = Column(
+      crossAxisAlignment:
+          isMobile ? CrossAxisAlignment.start : CrossAxisAlignment.end,
+      children: [
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          _chip(ticket.status, _statusColor(ticket.status)),
+          _chip(ticket.priority, const Color(0xFF2F6BFF)),
+          _chip(ticket.category, const Color(0xFF00ACC1)),
+          if (ticket.breached) _chip('SLA Breached', const Color(0xFFE53935)),
+        ]),
+        const SizedBox(height: 8),
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.chat_bubble_outline, size: 14),
+          const SizedBox(width: 4),
+          Text('${ticket.messageCount}', style: AppTheme.caption),
+        ]),
+      ],
+    );
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
@@ -218,48 +264,31 @@ class _TicketCard extends StatelessWidget {
         },
         child: Padding(
           padding: const EdgeInsets.all(16),
-          child: Row(children: [
-            Container(
-              width: 5,
-              height: 64,
-              decoration: BoxDecoration(
-                color: _statusColor(ticket.status),
-                borderRadius: BorderRadius.circular(4),
-              ),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('${ticket.ticketNumber}  •  ${ticket.title}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTheme.heading3.copyWith(fontSize: 15)),
-                const SizedBox(height: 6),
-                Text(
-                  '${ticket.raisedByName} (${ticket.raisedByRole})'
-                      '${ticket.raisedByPhone.isNotEmpty ? ' • ${ticket.raisedByPhone}' : ''}',
-                  style: AppTheme.caption,
-                ),
-                const SizedBox(height: 2),
-                Text(_fmt(ticket.createdAt), style: AppTheme.caption),
-              ]),
-            ),
-            const SizedBox(width: 12),
-            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              Wrap(spacing: 6, runSpacing: 6, children: [
-                _chip(ticket.status, _statusColor(ticket.status)),
-                _chip(ticket.priority, const Color(0xFF2F6BFF)),
-                _chip(ticket.category, const Color(0xFF00ACC1)),
-                if (ticket.breached) _chip('SLA Breached', const Color(0xFFE53935)),
-              ]),
-              const SizedBox(height: 8),
-              Row(mainAxisSize: MainAxisSize.min, children: [
-                const Icon(Icons.chat_bubble_outline, size: 14),
-                const SizedBox(width: 4),
-                Text('${ticket.messageCount}', style: AppTheme.caption),
-              ]),
-            ]),
-          ]),
+          child: isMobile
+              ? Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    statusBar,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          info,
+                          const SizedBox(height: 8),
+                          chips,
+                        ],
+                      ),
+                    ),
+                  ],
+                )
+              : Row(children: [
+                  statusBar,
+                  const SizedBox(width: 16),
+                  Expanded(child: info),
+                  const SizedBox(width: 12),
+                  chips,
+                ]),
         ),
       ),
     );
@@ -273,26 +302,7 @@ class _TicketDialog extends StatefulWidget {
 }
 
 class _TicketDialogState extends State<_TicketDialog> {
-  final _ctrl = TextEditingController();
-  bool _internal = false;
   final c = Get.find<HomeController>();
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _send(SupportTicketDetail d) async {
-    final text = _ctrl.text.trim();
-    if (text.isEmpty) return;
-    final err = await c.sendTicketMessage(d.ticket.id, text, internal: _internal);
-    if (err != null) {
-      AppToast.error(err);
-    } else {
-      _ctrl.clear();
-    }
-  }
 
   Future<void> _changeStatus(SupportTicketDetail d, int status) async {
     String? note;
@@ -329,127 +339,181 @@ class _TicketDialogState extends State<_TicketDialog> {
   Widget build(BuildContext context) {
     return Dialog(
       insetPadding: const EdgeInsets.all(24),
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 620, maxHeight: 700),
+        constraints: const BoxConstraints(maxWidth: 460, maxHeight: 520),
         child: Obx(() {
           final d = c.selectedTicket.value;
           if (c.isTicketLoading.value || d == null) {
             return const SizedBox(
-                height: 240, child: Center(child: CircularProgressIndicator()));
+                height: 240,
+                child: Center(
+                    child: CircularProgressIndicator(
+                        color: AppTheme.brandSteelBlue)));
           }
           final t = d.ticket;
-          final closed = t.status == 'Closed';
+          final statusColor = _statusColor(t.status);
 
-          return Column(children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
-              child: Row(children: [
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('${t.ticketNumber} • ${t.title}', style: AppTheme.heading3),
-                    const SizedBox(height: 4),
-                    Text('${t.raisedByName} (${t.raisedByRole})', style: AppTheme.caption),
-                  ]),
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 14),
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [Color(0xFF1565C0), AppTheme.brandSteelBlue],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
                 ),
-                _chip(t.status, _statusColor(t.status)),
-                if (c.isSupportStaff)
-                  PopupMenuButton<int>(
-                    tooltip: 'Change status',
-                    icon: const Icon(Icons.swap_horiz_rounded),
-                    onSelected: (v) => _changeStatus(d, v),
-                    itemBuilder: (_) => [
-                      for (var i = 0; i < HomeController.ticketStatuses.length; i++)
-                        PopupMenuItem(value: i, child: Text(HomeController.ticketStatuses[i])),
-                    ],
-                  ),
-                IconButton(
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close),
-                ),
-              ]),
-            ),
-            const Divider(height: 1),
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(t.description, style: AppTheme.bodyText),
               ),
-            ),
-            Expanded(
-              child: d.messages.isEmpty
-                  ? Center(child: Text('No messages yet.', style: AppTheme.caption))
-                  : ListView.builder(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                itemCount: d.messages.length,
-                itemBuilder: (_, i) {
-                  final m = d.messages[i];
-                  return Container(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: m.isInternal
-                          ? const Color(0xFFFFF8E1)
-                          : const Color(0xFFE3F2FD),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Row(children: [
-                        Text(m.senderName,
-                            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
-                        if (m.isInternal) ...[
-                          const SizedBox(width: 8),
-                          _chip('Internal', const Color(0xFFFB8C00)),
-                        ],
-                        const Spacer(),
-                        Text(_fmt(m.sentAt), style: AppTheme.caption.copyWith(fontSize: 10)),
-                      ]),
-                      const SizedBox(height: 6),
-                      Text(m.message),
-                    ]),
-                  );
-                },
-              ),
-            ),
-            const Divider(height: 1),
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: closed
-                  ? Text('Ticket is closed. Reopen it to reply.', style: AppTheme.caption)
-                  : Column(children: [
-                if (c.isSupportStaff)
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Row(children: [
-                    Switch(
-                      value: _internal,
-                      onChanged: (v) => setState(() => _internal = v),
-                    ),
-                    const Text('Internal note'),
-                  ]),
-                Row(children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _ctrl,
-                      minLines: 1,
-                      maxLines: 3,
-                      decoration: InputDecoration(
-                        hintText: _internal ? 'Write internal note...' : 'Write a reply...',
-                        isDense: true,
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    Expanded(
+                      child: Text(
+                        t.ticketNumber,
+                        style: AppTheme.caption.copyWith(
+                          color: Colors.white.withValues(alpha: 0.9),
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        t.status,
+                        style: TextStyle(
+                          color: statusColor,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (c.isSupportStaff)
+                      PopupMenuButton<int>(
+                        tooltip: 'Change status',
+                        padding: EdgeInsets.zero,
+                        icon: const Icon(Icons.swap_horiz_rounded,
+                            color: Colors.white),
+                        onSelected: (v) => _changeStatus(d, v),
+                        itemBuilder: (_) => [
+                          for (var i = 0;
+                              i < HomeController.ticketStatuses.length;
+                              i++)
+                            PopupMenuItem(
+                                value: i,
+                                child: Text(HomeController.ticketStatuses[i])),
+                        ],
+                      ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(context),
+                      icon: Container(
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.2),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(Icons.close,
+                            color: Colors.white, size: 16),
+                      ),
+                    ),
+                  ]),
+                  const SizedBox(height: 6),
+                  Text(
+                    t.title,
+                    style: AppTheme.heading3.copyWith(
+                      color: Colors.white,
+                      fontSize: 16,
+                    ),
                   ),
-                  const SizedBox(width: 8),
-                  c.isTicketSending.value
-                      ? const SizedBox(
-                      width: 24, height: 24,
-                      child: CircularProgressIndicator(strokeWidth: 2))
-                      : IconButton(
-                    onPressed: () => _send(d),
-                    icon: const Icon(Icons.send_rounded, color: Color(0xFF2F6BFF)),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${t.raisedByName} (${t.raisedByRole})',
+                    style: AppTheme.caption
+                        .copyWith(color: Colors.white.withValues(alpha: 0.9)),
                   ),
-                ]),
-              ]),
+                ],
+              ),
+            ),
+            Container(
+              width: double.infinity,
+              color: AppTheme.bgCard,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Issue',
+                    style: AppTheme.caption.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(t.description, style: AppTheme.bodyText),
+                ],
+              ),
+            ),
+            if (d.messages.isNotEmpty)
+              SizedBox(
+              height: 200,
+              child: ColoredBox(
+                color: AppColors.scaffoldLight,
+                child: ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                        itemCount: d.messages.length,
+                        itemBuilder: (_, i) {
+                          final m = d.messages[i];
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: m.isInternal
+                                  ? AppTheme.brandPaleSky.withValues(alpha: 0.45)
+                                  : Colors.white,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: m.isInternal
+                                    ? AppTheme.brandBlueGrey
+                                    : AppTheme.border,
+                              ),
+                            ),
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(children: [
+                                    Text(m.senderName,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 12,
+                                            color: AppTheme.textPrimary)),
+                                    if (m.isInternal) ...[
+                                      const SizedBox(width: 8),
+                                      _chip('Internal', AppTheme.brandSteelBlue),
+                                    ],
+                                    const Spacer(),
+                                    Text(_fmt(m.sentAt),
+                                        style: AppTheme.caption
+                                            .copyWith(fontSize: 10)),
+                                  ]),
+                                  const SizedBox(height: 6),
+                                  Text(m.message, style: AppTheme.bodyText),
+                                ]),
+                          );
+                        },
+                      ),
+              ),
             ),
           ]);
         }),

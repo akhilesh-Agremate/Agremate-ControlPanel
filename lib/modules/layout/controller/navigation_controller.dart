@@ -171,6 +171,64 @@ class NavigationController extends GetxController {
         return;
       }
 
+      if (currentIndex.value == 1) {
+        final landlordIds = <String>{};
+        final landlordPropertyIds = <String>{};
+        for (final l in pc.landlords) {
+          if (!l.name.toLowerCase().contains(q)) continue;
+          if (l.id.isNotEmpty) landlordIds.add(l.id.toLowerCase());
+          for (final lp in l.properties) {
+            if (lp.id.isNotEmpty) landlordPropertyIds.add(lp.id);
+          }
+        }
+        final tenantIds = <String>{};
+        final tenantPropertyIds = <String>{};
+        for (final t in pc.tenants) {
+          if (!t.name.toLowerCase().contains(q)) continue;
+          if (t.id.isNotEmpty) tenantIds.add(t.id.toLowerCase());
+          if (t.propertyId.isNotEmpty) tenantPropertyIds.add(t.propertyId);
+        }
+
+        final seen = <String>{};
+        final propertyResults = <GlobalSearchResult>[];
+        for (final p in pc.properties) {
+          if (!seen.add(p.id)) continue;
+          final location = _propertyLocation(p);
+          final landlordName = p.landlordName.toLowerCase();
+          final tenantName = (p.primaryTenantName ?? '').toLowerCase();
+          var tenantLinked = tenantPropertyIds.contains(p.id);
+          if (!tenantLinked) {
+            for (final id in p.tenantIds) {
+              if (tenantIds.contains(id.toLowerCase())) {
+                tenantLinked = true;
+                break;
+              }
+            }
+          }
+          final matched = p.name.toLowerCase().contains(q) ||
+              location.toLowerCase().contains(q) ||
+              p.city.toLowerCase().contains(q) ||
+              landlordName.contains(q) ||
+              landlordIds.contains(p.landlordId.toLowerCase()) ||
+              landlordPropertyIds.contains(p.id) ||
+              tenantName.contains(q) ||
+              tenantLinked ||
+              _rawTenantNames(p).any((n) => n.contains(q));
+          if (!matched) continue;
+          propertyResults.add(
+            GlobalSearchResult(
+              id: p.id,
+              title: p.name,
+              subtitle: location.isEmpty ? 'Property' : location,
+              type: SearchResultType.property,
+              originalData: p,
+            ),
+          );
+        }
+        searchResults.value = propertyResults;
+        return;
+      }
+
       final isLandlordSearch = 'landlord'.contains(q) && q.length >= 4;
       final isPropertySearch = 'property'.contains(q) && q.length >= 4;
       final isTenantSearch = 'tenant'.contains(q) && q.length >= 4;
@@ -266,6 +324,30 @@ class NavigationController extends GetxController {
     } catch (e) {
       AppLogger.e('NavigationController', 'Search error', e);
     }
+  }
+
+  String _propertyLocation(PropertyModel p) {
+    final place = p.rawJson['placeDetails'];
+    final fromPlace = place is Map
+        ? (place['address'] ?? place['city'] ?? '').toString().trim()
+        : '';
+    if (p.address.address.trim().isNotEmpty) return p.address.address.trim();
+    if (fromPlace.isNotEmpty) return fromPlace;
+    return p.city.trim();
+  }
+
+  List<String> _rawTenantNames(PropertyModel p) {
+    final names = <String>[];
+    final raw = p.rawJson['tenants'];
+    if (raw is List) {
+      for (final t in raw) {
+        if (t is Map) {
+          final n = (t['name'] ?? t['fullName'] ?? '').toString().trim().toLowerCase();
+          if (n.isNotEmpty) names.add(n);
+        }
+      }
+    }
+    return names;
   }
 
   void onResultSelected(GlobalSearchResult result) {

@@ -35,21 +35,23 @@ class _KpiCardState extends State<KpiCard> {
   Widget _buildInteractiveSparkline(List<double> data) {
     if (data.isEmpty) return const SizedBox();
     final maxVal = data.reduce((a, b) => a > b ? a : b);
-    final minVal = data.reduce((a, b) => a < b ? a : b);
-    final range = maxVal - minVal;
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: List.generate(data.length, (i) {
         final val = data[i];
-        final hFactor = range > 0
-            ? ((val - minVal) / range) * 0.7 + 0.3
-            : (maxVal > 0 ? 0.5 : 0.12);
+        final barHeight = maxVal <= 0
+            ? 4.0
+            : val <= 0
+                ? 4.0
+                : 8 + (val / maxVal) * 20;
         final isSelected = _selectedIndex == i;
-        const baseBlue = Color(0xFF2083D5);
-        final barColor = isSelected
-            ? baseBlue
-            : baseBlue.withValues(alpha: 0.35 + (i / data.length) * 0.4);
+        const baseBlue = AppTheme.brandSteelBlue;
+        final barColor = val <= 0
+            ? baseBlue.withValues(alpha: 0.18)
+            : isSelected
+                ? baseBlue
+                : baseBlue.withValues(alpha: 0.55);
 
         return Expanded(
           child: MouseRegion(
@@ -62,7 +64,7 @@ class _KpiCardState extends State<KpiCard> {
                   : _numFmt.format(val.round()),
               child: Container(
                 margin: EdgeInsets.only(right: i == data.length - 1 ? 0 : 3),
-                height: 28 * hFactor,
+                height: barHeight,
                 decoration: BoxDecoration(
                   color: barColor,
                   borderRadius: BorderRadius.circular(3),
@@ -90,26 +92,24 @@ class _KpiCardState extends State<KpiCard> {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
         width: double.infinity,
-        padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: _hovering
-                ? const Color(0xFF2F6BFF).withValues(alpha: 0.45)
-                : const Color(0xFFD6E8FA),
+            color: _hovering ? AppTheme.brandSteelBlue : const Color(0xFFD6E8FA),
           ),
           boxShadow: [
             BoxShadow(
-              color: const Color(0xFF1565C0)
-                  .withValues(alpha: _hovering ? 0.14 : 0.07),
+              color: AppTheme.brandSteelBlue
+                  .withValues(alpha: _hovering ? 0.16 : 0.06),
               blurRadius: _hovering ? 16 : 10,
               offset: const Offset(0, 4),
             ),
           ],
         ),
         child: SizedBox(
-          height: hasSpark ? 150 : null,
+          height: hasSpark ? 132 : null,
           child: Column(
             mainAxisSize: hasSpark ? MainAxisSize.max : MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -117,15 +117,15 @@ class _KpiCardState extends State<KpiCard> {
               Row(
                 children: [
                   Container(
-                    width: 36,
-                    height: 36,
+                    width: 34,
+                    height: 34,
                     decoration: BoxDecoration(
-                      color: const Color(0xFF2F6BFF).withValues(alpha: 0.1),
+                      color: AppTheme.brandPaleSky.withValues(alpha: 0.55),
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Icon(
                       widget.icon,
-                      color: const Color(0xFF2F6BFF),
+                      color: AppTheme.brandSteelBlue,
                       size: 18,
                     ),
                   ),
@@ -134,45 +134,42 @@ class _KpiCardState extends State<KpiCard> {
                     child: Text(
                       widget.title,
                       style: AppTheme.kpiLabel.copyWith(
-                        fontSize: 12,
-                        letterSpacing: 0.2,
+                        fontSize: 13,
                         fontWeight: FontWeight.w600,
-                        color: const Color(0xFF5B6B8C),
+                        color: AppTheme.textSecondary,
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
               FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
                 child: Text(
                   widget.value,
                   style: AppTheme.kpiValue.copyWith(
-                    color: const Color(0xFF1B4FD8),
-                    fontSize: 28,
-                    height: 1.1,
+                    color: AppTheme.kpiRentNumber,
+                    fontSize: 26,
+                    height: 1,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
               ),
               const SizedBox(height: 6),
-              SizedBox(
-                height: 16,
-                child: Text(
-                  widget.subtitle ?? '',
-                  style: AppTheme.caption.copyWith(
-                    fontSize: 12,
-                    color: AppTheme.textMuted,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+              Text(
+                widget.subtitle ?? '',
+                style: AppTheme.caption.copyWith(
+                  fontSize: 12,
+                  color: AppTheme.textMuted,
                 ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
               if (hasSpark) ...[
                 const Spacer(),
+                const SizedBox(height: 8),
                 SizedBox(
                   height: 28,
                   child: _buildInteractiveSparkline(widget.sparkData!),

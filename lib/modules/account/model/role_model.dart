@@ -16,8 +16,8 @@ class RoleModel {
       id: json['id']?.toString() ?? '',
       name: json['name']?.toString() ?? '',
       description: json['description']?.toString() ?? '',
-      createdAt: json['createdAt'] != null
-          ? DateTime.tryParse(json['createdAt'].toString())
+      createdAt: json['createdAt'] != null || json['createdDate'] != null
+          ? DateTime.tryParse((json['createdDate'] ?? json['createdAt']).toString())
           : null,
     );
   }
