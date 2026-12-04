@@ -374,19 +374,19 @@ class _PgPropertyDetailViewState extends State<PgPropertyDetailView> {
                         child: Stack(
                           children: [
                             Container(
-                              width: 52,
-                              margin: const EdgeInsets.only(right: 8),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                  color: isSelected ? AppTheme.accentBlue : Colors.black12,
-                                  width: isSelected ? 2 : 1,
-                                ),
-                                image: DecorationImage(
-                                  image: NetworkImage(photoPaths[index]),
-                                  fit: BoxFit.cover,
-                                ),
-                              ),
+                          width: 52,
+                          margin: const EdgeInsets.only(right: 8),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: isSelected ? AppTheme.accentBlue : Colors.black12,
+                              width: isSelected ? 2 : 1,
+                            ),
+                            image: DecorationImage(
+                              image: NetworkImage(photoPaths[index]),
+                              fit: BoxFit.cover,
+                            ),
+                          ),
                             ),
                             if (isCover)
                               Positioned(

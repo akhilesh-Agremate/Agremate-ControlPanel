@@ -7,12 +7,14 @@ class UserAvatar extends StatelessWidget {
     this.imageUrl,
     this.size = 56,
     this.color = const Color(0xFF2083D5),
+    this.textColor = Colors.white,
   });
 
   final String name;
   final String? imageUrl;
   final double size;
   final Color color;
+  final Color textColor;
 
   @override
   Widget build(BuildContext context) {

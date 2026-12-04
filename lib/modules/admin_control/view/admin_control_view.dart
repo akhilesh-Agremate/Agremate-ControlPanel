@@ -20,35 +20,48 @@ class AdminControlView extends StatelessWidget {
       controller.loadLandlordContactAccess();
     });
 
+    final wide = MediaQuery.sizeOf(context).width >= 850;
     return ColoredBox(
-      color: AppColors.scaffoldLight,
+      color: const Color(0xFFF4F7FB),
       child: SingleChildScrollView(
-        padding: EdgeInsets.all(
-          MediaQuery.sizeOf(context).width < 600
-              ? 14
-              : (MediaQuery.sizeOf(context).width < 850 ? 20 : 28),
+        padding: EdgeInsets.fromLTRB(
+          wide ? 28 : 16,
+          wide ? 24 : 16,
+          wide ? 28 : 16,
+          28,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(AppStrings.tenantVisibilitySettings, style: AppTheme.heading3),
-            const SizedBox(height: 16),
+            _sectionLabel(AppStrings.tenantVisibilitySettings),
+            const SizedBox(height: 10),
             Obx(() => _SettingCard(
               title: AppStrings.landlordContactMask,
               description: AppStrings.landlordContactMaskDescription,
               icon: Icons.contacts_outlined,
-              iconColor: AppColors.primaryBlue,
+              iconColor: AppTheme.brandSteelBlue,
               isEnabled: controller.isContactMaskEnabled.value,
               onToggle: controller.toggleContactMask,
             )),
-            const SizedBox(height: 28),
-            Text('Article', style: AppTheme.heading3),
-            const SizedBox(height: 16),
+            const SizedBox(height: 22),
+            _sectionLabel('Article'),
+            const SizedBox(height: 10),
             const _ArticleCard(),
-            const SizedBox(height: 28),
+            const SizedBox(height: 22),
             const BroadcastSection(),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _sectionLabel(String text) {
+    return Text(
+      text,
+      style: const TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w700,
+        color: AppTheme.textSecondary,
       ),
     );
   }
@@ -59,23 +72,21 @@ class _ArticleCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final phone = MediaQuery.sizeOf(context).width < 600;
+    final stacked = MediaQuery.sizeOf(context).width < 860;
+    final actions = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        _addButton(context),
+        _permissionButton(context),
+        _accessButton(context),
+      ],
+    );
     return Container(
       width: double.infinity,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.borderLight, width: 1.5),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.shadowBlue.withValues(alpha: 0.07),
-            blurRadius: 20,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      padding: EdgeInsets.all(phone ? 16 : 24),
-      child: phone
+      decoration: _controlCard(),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: stacked
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -87,28 +98,16 @@ class _ArticleCard extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 12),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  children: [
-                    _addButton(context),
-                    _permissionButton(context),
-                    _accessButton(context),
-                  ],
-                ),
+                actions,
               ],
             )
           : Row(
               children: [
                 _articleIcon(),
-                const SizedBox(width: 20),
+                const SizedBox(width: 14),
                 Expanded(child: _articleText()),
-                const SizedBox(width: 16),
-                _addButton(context),
-                const SizedBox(width: 10),
-                _permissionButton(context),
-                const SizedBox(width: 10),
-                _accessButton(context),
+                const SizedBox(width: 12),
+                actions,
               ],
             ),
     );
@@ -116,14 +115,14 @@ class _ArticleCard extends StatelessWidget {
 
   Widget _articleIcon() {
     return Container(
-      width: 48,
-      height: 48,
+      width: 42,
+      height: 42,
       decoration: BoxDecoration(
         color: AppTheme.brandPaleSky,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: const Icon(Icons.article_outlined,
-          color: AppTheme.brandSteelBlue, size: 24),
+          color: AppTheme.brandSteelBlue, size: 22),
     );
   }
 
@@ -134,18 +133,18 @@ class _ArticleCard extends StatelessWidget {
         Text(
           'Article',
           style: TextStyle(
-            fontSize: 16,
+            fontSize: 15,
             fontWeight: FontWeight.w700,
             color: AppTheme.textPrimary,
           ),
         ),
-        SizedBox(height: 6),
+        SizedBox(height: 3),
         Text(
           'Add an article or manage who can access it.',
           style: TextStyle(
             fontSize: 13,
-            height: 1.5,
-            color: AppTheme.textMuted,
+            height: 1.4,
+            color: AppTheme.textSecondary,
           ),
         ),
       ],
@@ -154,60 +153,37 @@ class _ArticleCard extends StatelessWidget {
 
   Widget _addButton(BuildContext context) {
     return SizedBox(
-      height: 44,
+      height: 38,
       child: FilledButton.icon(
         onPressed: () => showDialog(
           context: context,
           builder: (_) => const _CreateArticleDialog(),
         ),
-        icon: const Icon(Icons.add_rounded, size: 20),
+        icon: const Icon(Icons.add_rounded, size: 18),
         label: const Text('Add'),
-        style: FilledButton.styleFrom(
-          backgroundColor: AppTheme.brandSteelBlue,
-          foregroundColor: AppTheme.brandWhite,
-          elevation: 0,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          textStyle: const TextStyle(
-            fontWeight: FontWeight.w600,
-            fontSize: 14,
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
+        style: _filledAction(),
       ),
     );
   }
 
   Widget _permissionButton(BuildContext context) {
     return SizedBox(
-      height: 44,
+      height: 38,
       child: OutlinedButton.icon(
         onPressed: () => showDialog(
           context: context,
           builder: (_) => const _PermissionDialog(),
         ),
-        icon: const Icon(Icons.admin_panel_settings_outlined, size: 18),
+        icon: const Icon(Icons.admin_panel_settings_outlined, size: 16),
         label: const Text('Permission'),
-        style: OutlinedButton.styleFrom(
-          foregroundColor: AppTheme.brandSteelBlue,
-          side: const BorderSide(color: AppTheme.brandSteelBlue),
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          textStyle: const TextStyle(
-            fontWeight: FontWeight.w600,
-            fontSize: 14,
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
+        style: _outlineAction(),
       ),
     );
   }
 
   Widget _accessButton(BuildContext context) {
     return SizedBox(
-      height: 44,
+      height: 38,
       child: OutlinedButton.icon(
         onPressed: () {
           Get.find<AdminControlController>().loadArticleAccessUsers(force: true);
@@ -216,23 +192,49 @@ class _ArticleCard extends StatelessWidget {
             builder: (_) => const _ArticleAccessDialog(),
           );
         },
-        icon: const Icon(Icons.people_outline_rounded, size: 18),
+        icon: const Icon(Icons.people_outline_rounded, size: 16),
         label: const Text('Access'),
-        style: OutlinedButton.styleFrom(
-          foregroundColor: AppTheme.brandSteelBlue,
-          side: const BorderSide(color: AppTheme.brandSteelBlue),
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          textStyle: const TextStyle(
-            fontWeight: FontWeight.w600,
-            fontSize: 14,
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
+        style: _outlineAction(),
       ),
     );
   }
+}
+
+BoxDecoration _controlCard({Color? borderColor}) {
+  return BoxDecoration(
+    color: AppTheme.brandWhite,
+    borderRadius: BorderRadius.circular(16),
+    border: Border.all(color: borderColor ?? AppTheme.border),
+    boxShadow: [
+      BoxShadow(
+        color: AppTheme.brandSteelBlue.withValues(alpha: 0.05),
+        blurRadius: 14,
+        offset: const Offset(0, 4),
+      ),
+    ],
+  );
+}
+
+ButtonStyle _filledAction() {
+  return FilledButton.styleFrom(
+    backgroundColor: AppTheme.brandSteelBlue,
+    foregroundColor: AppTheme.brandWhite,
+    elevation: 0,
+    padding: const EdgeInsets.symmetric(horizontal: 14),
+    textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+  );
+}
+
+ButtonStyle _outlineAction() {
+  return OutlinedButton.styleFrom(
+    backgroundColor: AppTheme.bgCard,
+    foregroundColor: AppTheme.brandSteelBlue,
+    side: const BorderSide(color: AppTheme.border),
+    padding: const EdgeInsets.symmetric(horizontal: 14),
+    textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+  );
 }
 
 class _ArticleAccessDialog extends StatelessWidget {
@@ -1090,95 +1092,106 @@ class _SettingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final phone = MediaQuery.sizeOf(context).width < 600;
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: isEnabled
-              ? AppColors.primaryBlue.withValues(alpha: 0.3)
-              : AppColors.borderLight,
-          width: 1.5,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.shadowBlue.withValues(alpha: 0.07),
-            blurRadius: 20,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      padding: EdgeInsets.all(phone ? 16 : 24),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: iconColor.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(14),
+    final stacked = MediaQuery.sizeOf(context).width < 720;
+    final text = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            Text(
+              title,
+              style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.textPrimary,
+              ),
             ),
-            child: Icon(icon, color: iconColor, size: 24),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: isEnabled ? AppTheme.brandPaleSky : AppTheme.bgCard,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: isEnabled
+                      ? AppTheme.brandSteelBlue.withValues(alpha: 0.28)
+                      : AppTheme.borderLight,
+                ),
+              ),
+              child: Text(
+                isEnabled ? AppStrings.enabled : AppStrings.disabled,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: isEnabled ? AppTheme.brandSteelBlue : AppTheme.textMuted,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 3),
+        Text(
+          description,
+          style: const TextStyle(
+            fontSize: 13,
+            height: 1.4,
+            color: AppTheme.textSecondary,
           ),
-          SizedBox(width: phone ? 12 : 20),
-          Expanded(
-            child: Column(
+        ),
+      ],
+    );
+    final toggle = Switch(
+      value: isEnabled,
+      onChanged: onToggle,
+      activeThumbColor: AppTheme.brandWhite,
+      activeTrackColor: AppTheme.brandSteelBlue,
+      inactiveThumbColor: AppTheme.brandWhite,
+      inactiveTrackColor: AppTheme.border,
+    );
+    final iconBox = Container(
+      width: 42,
+      height: 42,
+      decoration: BoxDecoration(
+        color: iconColor.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Icon(icon, color: iconColor, size: 22),
+    );
+
+    return Container(
+      decoration: _controlCard(
+        borderColor: isEnabled
+            ? AppTheme.brandSteelBlue.withValues(alpha: 0.4)
+            : AppTheme.border,
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: stacked
+          ? Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: AppTheme.textPrimary,
-                  ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    iconBox,
+                    const SizedBox(width: 12),
+                    Expanded(child: text),
+                  ],
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  description,
-                  style: AppTheme.caption.copyWith(
-                    fontSize: 13,
-                    height: 1.5,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  padding:
-                  const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: isEnabled
-                        ? AppColors.success.withValues(alpha: 0.1)
-                        : AppTheme.textMuted.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    isEnabled ? AppStrings.enabled : AppStrings.disabled,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: isEnabled
-                          ? AppColors.success
-                          : AppTheme.textMuted,
-                    ),
-                  ),
-                ),
+                Align(alignment: Alignment.centerRight, child: toggle),
+              ],
+            )
+          : Row(
+              children: [
+                iconBox,
+                const SizedBox(width: 14),
+                Expanded(child: text),
+                const SizedBox(width: 8),
+                toggle,
               ],
             ),
-          ),
-          SizedBox(width: phone ? 8 : 16),
-          Switch(
-            value: isEnabled,
-            onChanged: onToggle,
-            activeThumbColor: AppColors.primaryBlue,
-            activeTrackColor: AppColors.primaryBlue.withValues(alpha: 0.25),
-            inactiveThumbColor: AppTheme.textMuted,
-            inactiveTrackColor: AppTheme.textMuted.withValues(alpha: 0.15),
-          ),
-        ],
-      ),
     );
   }
 }

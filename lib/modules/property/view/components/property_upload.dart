@@ -5,7 +5,7 @@ import 'package:agremate_admin/core/widgets/app_toast.dart';
 import 'add_property_panel.dart' show PickedFile;
 
 class PropertyUpload {
-  static const int maxPhotos = 15;
+  static const int maxPhotos = 20;
   static const int maxBytes = 4 * 1024 * 1024;
   static const int serverMaxBytes = 10 * 1024 * 1024;
   static const int maxPixels = 40 * 1000 * 1000;
@@ -36,11 +36,11 @@ class PropertyUpload {
   static List<PickedFile> takePhotoSlots(List<PickedFile> files, int already) {
     final room = maxPhotos - already;
     if (room <= 0) {
-      AppToast.error('You can add up to 15 photos.');
+      AppToast.error('You can add up to 20 photos.');
       return [];
     }
     if (files.length > room) {
-      AppToast.error('You can add up to 15 photos.');
+      AppToast.error('You can add up to 20 photos.');
       return files.take(room).toList();
     }
     return files;
