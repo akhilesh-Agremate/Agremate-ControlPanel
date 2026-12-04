@@ -30,6 +30,8 @@ class PropertyController extends GetxController {
   final filteredProperties = <PropertyModel>[].obs;
   final selectedCategoryFilter = PropertyCategoryFilter.all.obs;
   final selectedStatus = ''.obs;
+  final createdFrom = Rxn<DateTime>();
+  final createdTo = Rxn<DateTime>();
   final currentPage = 1.obs;
   final searchQuery = ''.obs;
   final isLoading = true.obs;
@@ -172,6 +174,47 @@ class PropertyController extends GetxController {
     _applyFilters();
   }
 
+  void setCreatedDateRange(DateTime from, DateTime to) {
+    final start = _day(from);
+    final end = _day(to);
+    if (end.isBefore(start)) {
+      createdFrom.value = end;
+      createdTo.value = start;
+    } else {
+      createdFrom.value = start;
+      createdTo.value = end;
+    }
+    _applyFilters();
+  }
+
+  void clearCreatedDateRange() {
+    if (createdFrom.value == null && createdTo.value == null) return;
+    createdFrom.value = null;
+    createdTo.value = null;
+    _applyFilters();
+  }
+
+  DateTime _day(DateTime d) {
+    final local = d.toLocal();
+    return DateTime(local.year, local.month, local.day);
+  }
+
+  DateTime? _propertyCreated(PropertyModel p) => p.createdAt ?? _createdDate(p);
+
+  List<PropertyModel> _filterByCreatedDate(List<PropertyModel> list) {
+    final from = createdFrom.value;
+    final to = createdTo.value;
+    if (from == null && to == null) return list;
+    final start = _day(from ?? to!);
+    final end = _day(to ?? from!);
+    return list.where((p) {
+      final created = _propertyCreated(p);
+      if (created == null) return false;
+      final day = _day(created);
+      return !day.isBefore(start) && !day.isAfter(end);
+    }).toList();
+  }
+
   List<PropertyModel> _categoryProperties() {
     final result = properties.toList();
     if (selectedCategoryFilter.value == PropertyCategoryFilter.pg) {
@@ -186,7 +229,7 @@ class PropertyController extends GetxController {
   List<MapEntry<String, int>> get statusCounts {
     final counts = <String, int>{};
     var deleted = 0;
-    for (final p in _categoryProperties()) {
+    for (final p in _filterByCreatedDate(_categoryProperties())) {
       if (p.isDeleted) {
         deleted++;
         continue;

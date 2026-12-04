@@ -199,7 +199,7 @@ class _CreatePgPropertyPanelState extends State<CreatePgPropertyPanel> {
     if (widget.initial != null) {
       _prefill(widget.initial!);
     } else {
-      _buildLayoutFromPattern();
+    _buildLayoutFromPattern();
       _loadPgDraft();
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (_PgDraftStore.saved != null) {
@@ -1074,7 +1074,7 @@ class _CreatePgPropertyPanelState extends State<CreatePgPropertyPanel> {
       if (res.isEmpty) return;
       final room = PropertyUpload.maxPhotos - photos.length;
       if (room <= 0) {
-        AppToast.error('You can add up to 15 photos.');
+        AppToast.error('You can add up to 20 photos.');
         return;
       }
       if (!mounted) return;
@@ -1424,7 +1424,7 @@ class _CreatePgPropertyPanelState extends State<CreatePgPropertyPanel> {
                           final already =
                               room.photos.length + room.existingPhotoUrls.length;
                           if (PropertyUpload.maxPhotos - already <= 0) {
-                            AppToast.error('You can add up to 15 photos.');
+                            AppToast.error('You can add up to 20 photos.');
                             return;
                           }
                           final checked = await PropertyUpload.checkFiles(

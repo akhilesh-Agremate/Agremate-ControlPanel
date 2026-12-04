@@ -89,6 +89,8 @@ class FinanceProperty {
   final String landlordName;
   final String tenantName;
   final String joinedDateFormatted;
+  final DateTime? createdAt;
+  final String createdDateFormatted;
   final double totalRevenueCollected;
   final String totalRevenueFormatted;
   final double monthlyRent;
@@ -100,24 +102,33 @@ class FinanceProperty {
     required this.landlordName,
     required this.tenantName,
     required this.joinedDateFormatted,
+    required this.createdAt,
+    required this.createdDateFormatted,
     required this.totalRevenueCollected,
     required this.totalRevenueFormatted,
     required this.monthlyRent,
     required this.status,
   });
 
-  factory FinanceProperty.fromJson(Map<String, dynamic> j) => FinanceProperty(
-    propertyId: j['propertyId']?.toString() ?? '',
-    propertyName: j['propertyName']?.toString() ?? '',
-    landlordName: j['landlordName']?.toString() ?? '',
-    tenantName: j['tenantName']?.toString() ?? '',
-    joinedDateFormatted: j['joinedDateFormatted']?.toString() ?? '',
-    totalRevenueCollected:
-    (j['totalRevenueCollected'] as num?)?.toDouble() ?? 0,
-    totalRevenueFormatted: j['totalRevenueFormatted']?.toString() ?? '₹0',
-    monthlyRent: (j['monthlyRent'] as num?)?.toDouble() ?? 0,
-    status: j['status']?.toString() ?? '',
-  );
+  factory FinanceProperty.fromJson(Map<String, dynamic> j) {
+    final createdRaw =
+        j['createdDate'] ?? j['createdAt'] ?? j['createdOn'] ?? j['dateCreated'];
+    return FinanceProperty(
+      propertyId: j['propertyId']?.toString() ?? '',
+      propertyName: j['propertyName']?.toString() ?? '',
+      landlordName: j['landlordName']?.toString() ?? '',
+      tenantName: j['tenantName']?.toString() ?? '',
+      joinedDateFormatted: j['joinedDateFormatted']?.toString() ?? '',
+      createdAt: DateTime.tryParse(createdRaw?.toString() ?? ''),
+      createdDateFormatted:
+          j['createdDateFormatted']?.toString() ?? '',
+      totalRevenueCollected:
+          (j['totalRevenueCollected'] as num?)?.toDouble() ?? 0,
+      totalRevenueFormatted: j['totalRevenueFormatted']?.toString() ?? '₹0',
+      monthlyRent: (j['monthlyRent'] as num?)?.toDouble() ?? 0,
+      status: j['status']?.toString() ?? '',
+    );
+  }
 }
 
 class FinanceMonthPayment {

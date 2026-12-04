@@ -320,7 +320,23 @@ class PropertyView extends StatelessWidget {
                       ),
             ),
             const SizedBox(height: 12),
-            _StatusFilterBar(pc: pc),
+            mobile
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _CreatedDateFilter(pc: pc),
+                      const SizedBox(height: 10),
+                      _StatusFilterBar(pc: pc),
+                    ],
+                  )
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: _StatusFilterBar(pc: pc)),
+                      const SizedBox(width: 12),
+                      _CreatedDateFilter(pc: pc),
+                    ],
+                  ),
             const SizedBox(height: 16),
             LayoutBuilder(
               builder: (context, constraints) {
@@ -758,6 +774,371 @@ class _Pagination extends StatelessWidget {
         ],
       );
     });
+  }
+}
+
+class _CreatedDateFilter extends StatelessWidget {
+  final PropertyController pc;
+  const _CreatedDateFilter({required this.pc});
+
+  String _label(DateTime from, DateTime to) {
+    final fmt = DateFormat('d MMM yyyy');
+    final start = DateTime(from.year, from.month, from.day);
+    final end = DateTime(to.year, to.month, to.day);
+    if (start == end) return fmt.format(start);
+    return '${fmt.format(start)} – ${fmt.format(end)}';
+  }
+
+  Future<void> _pick(BuildContext context, DateTime? from, DateTime? to) async {
+    final picked = await showDialog<DateTimeRange>(
+      context: context,
+      builder: (context) => _CreatedRangeDialog(from: from, to: to),
+    );
+    if (picked == null) return;
+    pc.setCreatedDateRange(picked.start, picked.end);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Obx(() {
+      final from = pc.createdFrom.value;
+      final to = pc.createdTo.value;
+      final active = from != null && to != null;
+      return Material(
+        color: active ? AppTheme.brandSteelBlue : AppTheme.brandWhite,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: active ? AppTheme.brandSteelBlue : AppTheme.border,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              InkWell(
+                borderRadius: BorderRadius.circular(20),
+                onTap: () => _pick(context, from, to),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 6, 10, 6),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.calendar_today_outlined,
+                        size: 14,
+                        color: active ? Colors.white : AppTheme.brandSteelBlue,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        active ? _label(from, to) : 'Created Date',
+                        style: TextStyle(
+                          color: active ? AppTheme.brandWhite : AppTheme.textSecondary,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (active)
+                InkWell(
+                  borderRadius: BorderRadius.circular(20),
+                  onTap: pc.clearCreatedDateRange,
+                  child: const Padding(
+                    padding: EdgeInsets.fromLTRB(0, 6, 10, 6),
+                    child: Icon(Icons.close, size: 16, color: Colors.white),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    });
+  }
+}
+
+class _CreatedRangeDialog extends StatefulWidget {
+  final DateTime? from;
+  final DateTime? to;
+  const _CreatedRangeDialog({this.from, this.to});
+
+  @override
+  State<_CreatedRangeDialog> createState() => _CreatedRangeDialogState();
+}
+
+class _CreatedRangeDialogState extends State<_CreatedRangeDialog> {
+  static const _week = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+  late DateTime _month;
+  DateTime? _start;
+  DateTime? _end;
+
+  @override
+  void initState() {
+    super.initState();
+    _start = _dateOnly(widget.from);
+    _end = _dateOnly(widget.to);
+    final base = _start ?? DateTime.now();
+    _month = DateTime(base.year, base.month);
+  }
+
+  DateTime? _dateOnly(DateTime? value) {
+    if (value == null) return null;
+    return DateTime(value.year, value.month, value.day);
+  }
+
+  void _onDay(DateTime day) {
+    final picked = DateTime(day.year, day.month, day.day);
+    setState(() {
+      if (_start == null || _end != null) {
+        _start = picked;
+        _end = null;
+        return;
+      }
+      if (picked.isBefore(_start!)) {
+        _end = _start;
+        _start = picked;
+      } else {
+        _end = picked;
+      }
+    });
+  }
+
+  void _preset(DateTime start, DateTime end) {
+    setState(() {
+      _start = DateTime(start.year, start.month, start.day);
+      _end = DateTime(end.year, end.month, end.day);
+      _month = DateTime(_end!.year, _end!.month);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fmt = DateFormat('d MMM yyyy');
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final first = DateTime(_month.year, _month.month, 1);
+    final lead = first.weekday % 7;
+    final count = DateTime(_month.year, _month.month + 1, 0).day;
+
+    return Dialog(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.white,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 380),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.calendar_today_outlined, size: 18, color: AppTheme.brandSteelBlue),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text('Created Date', style: AppTheme.heading3)),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close, size: 18),
+                    color: AppTheme.textMuted,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ],
+              ),
+              Text(
+                'Tap a start date, then an end date.',
+                style: AppTheme.caption.copyWith(color: AppTheme.textSecondary),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(child: _dateBox('Start', _start, fmt)),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 8),
+                    child: Icon(Icons.arrow_forward, size: 16, color: AppTheme.textMuted),
+                  ),
+                  Expanded(child: _dateBox('End', _end, fmt)),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _presetChip('Today', () => _preset(today, today)),
+                  _presetChip('Last 7 days', () => _preset(today.subtract(const Duration(days: 6)), today)),
+                  _presetChip('This month', () => _preset(DateTime(today.year, today.month, 1), today)),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  IconButton(
+                    onPressed: () => setState(() {
+                      _month = DateTime(_month.year, _month.month - 1);
+                    }),
+                    icon: const Icon(Icons.chevron_left),
+                    color: AppTheme.textPrimary,
+                  ),
+                  Expanded(
+                    child: Text(
+                      DateFormat('MMMM yyyy').format(_month),
+                      textAlign: TextAlign.center,
+                      style: AppTheme.bodyText.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => setState(() {
+                      _month = DateTime(_month.year, _month.month + 1);
+                    }),
+                    icon: const Icon(Icons.chevron_right),
+                    color: AppTheme.textPrimary,
+                  ),
+                ],
+              ),
+              Row(
+                children: [
+                  for (final day in _week)
+                    Expanded(
+                      child: Text(
+                        day,
+                        textAlign: TextAlign.center,
+                        style: AppTheme.caption.copyWith(
+                          color: AppTheme.textMuted,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: lead + count,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 7,
+                  mainAxisSpacing: 4,
+                  crossAxisSpacing: 4,
+                ),
+                itemBuilder: (context, index) {
+                  if (index < lead) return const SizedBox.shrink();
+                  final day = DateTime(_month.year, _month.month, index - lead + 1);
+                  final isStart = _start != null && day == _start;
+                  final isEnd = _end != null && day == _end;
+                  final inRange = _start != null &&
+                      _end != null &&
+                      !day.isBefore(_start!) &&
+                      !day.isAfter(_end!);
+                  final edge = isStart || isEnd;
+                  return InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: () => _onDay(day),
+                    child: Container(
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: edge
+                            ? AppTheme.brandSteelBlue
+                            : inRange
+                                ? AppTheme.brandPaleSky
+                                : null,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Text(
+                        '${day.day}',
+                        style: TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 13,
+                          fontWeight: edge ? FontWeight.w700 : FontWeight.w500,
+                          color: edge ? Colors.white : AppTheme.textPrimary,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: Text('Cancel', style: AppTheme.bodyText.copyWith(color: AppTheme.textSecondary)),
+                  ),
+                  const Spacer(),
+                  ElevatedButton(
+                    onPressed: _start == null
+                        ? null
+                        : () => Navigator.pop(
+                              context,
+                              DateTimeRange(start: _start!, end: _end ?? _start!),
+                            ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.brandSteelBlue,
+                      foregroundColor: Colors.white,
+                      disabledBackgroundColor: AppTheme.borderLight,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+                    ),
+                    child: const Text('Apply'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _dateBox(String label, DateTime? value, DateFormat fmt) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF4F8FC),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: AppTheme.caption.copyWith(color: AppTheme.textMuted)),
+          const SizedBox(height: 2),
+          Text(
+            value == null ? 'Select' : fmt.format(value),
+            style: AppTheme.bodyText.copyWith(
+              fontWeight: FontWeight.w700,
+              color: value == null ? AppTheme.textMuted : AppTheme.textPrimary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _presetChip(String label, VoidCallback onTap) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: const Color(0xFFEEF4FF),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Text(
+          label,
+          style: AppTheme.caption.copyWith(
+            color: AppTheme.brandSteelBlue,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    );
   }
 }
 

@@ -405,49 +405,70 @@ class _PropertyDocumentsView extends StatelessWidget {
       final bool isSuperAdmin = auth != null && !auth.isRestrictedRole;
       final bool showAdminPanel = auth != null && auth.isSuperAdmin;
 
+      final pageWidth = MediaQuery.sizeOf(context).width;
+      final pagePad = pageWidth < 600 ? 12.0 : (pageWidth < 1000 ? 20.0 : 28.0);
+
       return ColoredBox(
-        color: AppColors.documentsBg,
+        color: const Color(0xFFF5F8FC),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Container(
-              padding: EdgeInsets.symmetric(
-                horizontal: MediaQuery.sizeOf(context).width < 600 ? 14 : 24,
-                vertical: 20,
-              ),
+              padding: EdgeInsets.symmetric(horizontal: pagePad, vertical: 16),
               decoration: const BoxDecoration(
                 color: AppColors.white,
-                border: Border(bottom: BorderSide(color: AppColors.dividerLight)),
+                border: Border(bottom: BorderSide(color: Color(0xFFE6F0FA))),
               ),
               child: Row(
                 children: [
-                  IconButton(
-                    onPressed: dc.goBack,
-                    icon: const Icon(Icons.arrow_back, color: Color(0xFF475569), size: 22),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
+                  Material(
+                    color: const Color(0xFFF3F7FC),
+                    borderRadius: BorderRadius.circular(14),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: dc.goBack,
+                      child: const SizedBox(
+                        width: 42,
+                        height: 42,
+                        child: Icon(Icons.arrow_back_rounded, color: Color(0xFF16324F), size: 20),
+                      ),
+                    ),
                   ),
-                  const SizedBox(width: 16),
+                  const SizedBox(width: 14),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
+                        Text(
                           AppStrings.documents,
-                          style: TextStyle(
-                            fontSize: 18,
+                          style: AppTheme.caption.copyWith(
+                            color: AppTheme.textMuted,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.textDark,
                           ),
                         ),
                         Text(
                           property.name,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: AppColors.hintGrey,
-                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTheme.heading3.copyWith(color: const Color(0xFF16324F)),
                         ),
                       ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEEF5FC),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: const Color(0xFFD5E6F5)),
+                    ),
+                    child: Text(
+                      '${files.length} ${files.length == 1 ? 'file' : 'files'}',
+                      style: AppTheme.caption.copyWith(
+                        color: AppTheme.brandSteelBlue,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ],
@@ -457,9 +478,7 @@ class _PropertyDocumentsView extends StatelessWidget {
               child: dc.isDetailLoading.value
                   ? const Center(child: CircularProgressIndicator())
                   : SingleChildScrollView(
-                      padding: EdgeInsets.all(
-                        MediaQuery.sizeOf(context).width < 600 ? 14 : 32,
-                      ),
+                      padding: EdgeInsets.all(pagePad),
                       child: LayoutBuilder(
                         builder: (context, constraints) {
                           final propertySection = _buildColumnSection(
@@ -523,279 +542,341 @@ class _PropertyDocumentsView extends StatelessWidget {
     required List<DocumentModel> files,
     required bool isSuperAdmin,
   }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Icon(icon, size: 18, color: badgeTextColor),
-            const SizedBox(width: 8),
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textDark,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                color: badgeColor,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                '${files.length}',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: badgeTextColor,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        if (files.isEmpty)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 40),
-            decoration: BoxDecoration(
-              color: AppColors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFEDF2F7)),
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE3EEF8)),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF16324F).withValues(alpha: 0.04),
+            blurRadius: 24,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+            child: Row(
               children: [
-                const Icon(
-                  Icons.folder_off_rounded,
-                  color: AppColors.inputBorder,
-                  size: 40,
+                Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: badgeColor,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(icon, size: 16, color: badgeTextColor),
                 ),
-                const SizedBox(height: 10),
-                Text(
-                  emptyText,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                    color: AppColors.hintGrey,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: AppTheme.bodyText.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF16324F),
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: badgeColor,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    '${files.length}',
+                    style: AppTheme.caption.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: badgeTextColor,
+                    ),
                   ),
                 ),
               ],
             ),
-          )
-        else
-          ListView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: files.length,
-            itemBuilder: (ctx, idx) => _buildDocumentCard(context, files[idx], isSuperAdmin),
           ),
-      ],
+          const Divider(height: 1, color: Color(0xFFE8F1F8)),
+          if (files.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 20),
+              child: Column(
+                children: [
+                  const Icon(Icons.folder_off_rounded, color: AppColors.inputBorder, size: 42),
+                  const SizedBox(height: 10),
+                  Text(
+                    emptyText,
+                    textAlign: TextAlign.center,
+                    style: AppTheme.bodyText.copyWith(color: AppColors.hintGrey),
+                  ),
+                ],
+              ),
+            )
+          else
+            LayoutBuilder(
+              builder: (context, constraints) {
+                return ListView.separated(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+                  itemCount: files.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 6),
+                  itemBuilder: (ctx, idx) => _buildDocumentCard(
+                    context,
+                    files[idx],
+                    isSuperAdmin,
+                    constraints.maxWidth - 24,
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
     );
   }
 
-  Widget _buildDocumentCard(BuildContext context, DocumentModel file, bool isSuperAdmin) {
-    final isMobile = MediaQuery.sizeOf(context).width < 600;
-    final typeLabel = Text(
-      file.fileType?.toUpperCase() ?? 'FILE',
-      style: const TextStyle(
-        fontSize: 12,
-        fontWeight: FontWeight.w500,
-        color: AppColors.hintGrey,
-      ),
-    );
+  Widget _buildDocumentCard(
+    BuildContext context,
+    DocumentModel file,
+    bool isSuperAdmin,
+    double width,
+  ) {
+    final stacked = width < 760;
     final tagChip = file.tag != null && file.tag!.isNotEmpty
-        ? Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            decoration: BoxDecoration(
-              color: const Color(0xFFE8F1FD),
-              borderRadius: BorderRadius.circular(4),
-            ),
-            child: Text(
-              file.tag!,
-              style: const TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-                color: Color(0xFF2083D5),
-              ),
-            ),
-          )
+        ? _metaChip(file.tag!, const Color(0xFFE8F3FC), AppTheme.brandSteelBlue)
         : null;
-    final dateLabel = file.createdAt != null
-        ? Text(
-            DateFormat('d MMM yyyy').format(file.createdAt!.toLocal()),
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: AppColors.hintGrey,
-            ),
-          )
-        : null;
+    final dateText = file.createdAt == null
+        ? null
+        : DateFormat('d MMM yyyy').format(file.createdAt!.toLocal());
     final actions = <Widget>[
       if ((file.relativePath ?? '').isNotEmpty) ...[
-        _roundIconButton(
+        _actionButton(
           icon: Icons.visibility_outlined,
-          tooltip: 'Preview',
-          background: Colors.transparent,
-          iconColor: Colors.black,
+          label: 'View',
+          background: const Color(0xFFEEF4FF),
+          foreground: AppTheme.brandSteelBlue,
           onTap: () => _openDocument(context, file),
         ),
-        _roundIconButton(
+        _actionButton(
           icon: Icons.download_rounded,
-          tooltip: 'Download',
-          background: Colors.transparent,
-          iconColor: const Color(0xFF475569),
+          label: 'Download',
+          background: const Color(0xFFF4F7FB),
+          foreground: const Color(0xFF5C7190),
           onTap: () => downloadFileWeb(file.relativePath!, file.name),
         ),
       ],
       if (isSuperAdmin && file.isDeletable)
-        _roundIconButton(
+        _actionButton(
           icon: Icons.delete_outline_rounded,
-          tooltip: 'Delete',
-          background: Colors.transparent,
-          iconColor: const Color(0xFFDC2626),
+          label: 'Delete',
+          background: const Color(0xFFFFF1F2),
+          foreground: const Color(0xFFDC2626),
           onTap: () => _confirmDelete(context, file),
         ),
     ];
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: EdgeInsets.symmetric(
-          horizontal: isMobile ? 12 : 20,
-          vertical: 16,
-        ),
-        decoration: BoxDecoration(
-          color: AppColors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: const Color(0xFFEDF2F7),
+
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Tooltip(
+          message: file.name,
+          waitDuration: const Duration(milliseconds: 400),
+          child: Text(
+            file.name,
+            maxLines: stacked ? 2 : 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTheme.caption.copyWith(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: const Color(0xFF16324F),
+              height: 1.25,
+            ),
           ),
         ),
-        child: Row(
+        const SizedBox(height: 4),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: file.fileColor.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Icon(
-                file.fileIcon,
-                color: file.fileColor,
-                size: 24,
-              ),
+            _metaChip(
+              file.fileType?.toUpperCase() ?? 'FILE',
+              const Color(0xFFF3F6FA),
+              AppTheme.textSecondary,
             ),
-            SizedBox(width: isMobile ? 10 : 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            if (tagChip != null) tagChip,
+            if (dateText != null)
+              Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
+                  const Icon(Icons.schedule_rounded, size: 11, color: AppTheme.textMuted),
+                  const SizedBox(width: 4),
                   Text(
-                    file.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textDark,
+                    dateText,
+                    style: AppTheme.caption.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.textSecondary,
                     ),
                   ),
-                  const SizedBox(height: 2),
-                  if (isMobile)
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        typeLabel,
-                        if (tagChip != null) tagChip,
-                        if (dateLabel != null) dateLabel,
-                      ],
-                    )
-                  else
-                    Row(
-                      children: [
-                        typeLabel,
-                        if (tagChip != null) ...[
-                          const SizedBox(width: 8),
-                          tagChip,
-                        ],
-                        if (dateLabel != null) ...[
-                          const SizedBox(width: 8),
-                          dateLabel,
-                        ],
-                      ],
-                    ),
                 ],
               ),
-            ),
-            const SizedBox(width: 8),
-            if (isMobile)
-              Row(mainAxisSize: MainAxisSize.min, children: actions)
-            else ...[
-              if ((file.relativePath ?? '').isNotEmpty) ...[
-                _roundIconButton(
-                  icon: Icons.visibility_outlined,
-                  tooltip: 'Preview',
-                  background: Colors.transparent,
-                  iconColor: Colors.black,
-                  onTap: () => _openDocument(context, file),
-                ),
-                const SizedBox(width: 4),
-                _roundIconButton(
-                  icon: Icons.download_rounded,
-                  tooltip: 'Download',
-                  background: Colors.transparent,
-                  iconColor: const Color(0xFF475569),
-                  onTap: () => downloadFileWeb(file.relativePath!, file.name),
-                ),
-              ],
-              if (isSuperAdmin && file.isDeletable) ...[
-                const SizedBox(width: 4),
-                _roundIconButton(
-                  icon: Icons.delete_outline_rounded,
-                  tooltip: 'Delete',
-                  background: Colors.transparent,
-                  iconColor: const Color(0xFFDC2626),
-                  onTap: () => _confirmDelete(context, file),
-                ),
+          ],
+        ),
+      ],
+    );
+
+    final buttons = stacked
+        ? Row(
+            children: [
+              for (var i = 0; i < actions.length; i++) ...[
+                if (i > 0) const SizedBox(width: 8),
+                Expanded(child: actions[i]),
               ],
             ],
-          ],
+          )
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < actions.length; i++) ...[
+                if (i > 0) const SizedBox(width: 8),
+                actions[i],
+              ],
+            ],
+          );
+
+    final body = stacked
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _fileLeading(file),
+                  const SizedBox(width: 12),
+                  Expanded(child: details),
+                ],
+              ),
+              if (actions.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                buttons,
+              ],
+            ],
+          )
+        : Row(
+            children: [
+              _fileLeading(file),
+              const SizedBox(width: 10),
+              Expanded(child: details),
+              const SizedBox(width: 10),
+              buttons,
+            ],
+          );
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FBFE),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE6F0FA)),
+      ),
+      child: body,
+    );
+  }
+
+  Widget _metaChip(String label, Color background, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        label,
+        style: AppTheme.caption.copyWith(fontSize: 10, fontWeight: FontWeight.w700, color: color),
+      ),
+    );
+  }
+
+  Widget _actionButton({
+    required IconData icon,
+    required String label,
+    required Color background,
+    required Color foreground,
+    required VoidCallback onTap,
+  }) {
+    return Tooltip(
+      message: label,
+      child: Material(
+        color: background,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            height: 30,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            alignment: Alignment.center,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 14, color: foreground),
+                const SizedBox(width: 4),
+                Text(
+                  label,
+                  style: AppTheme.caption.copyWith(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: foreground,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
   }
 
-  Widget _roundIconButton({
-    required IconData icon,
-    required String tooltip,
-    required Color background,
-    required Color iconColor,
-    required VoidCallback onTap,
-    Color? borderColor,
-  }) {
-    return Tooltip(
-      message: tooltip,
-      child: InkWell(
-        onTap: onTap,
-        customBorder: const CircleBorder(),
-        child: Container(
-          width: 38,
-          height: 38,
-          decoration: BoxDecoration(
-            color: background,
-            shape: BoxShape.circle,
-            border: borderColor != null
-                ? Border.all(color: borderColor, width: 1)
-                : null,
+  Widget _fileLeading(DocumentModel file) {
+    const size = 46.0;
+    final thumb = (file.thumbnailUrl ?? '').trim();
+    final path = (file.relativePath ?? '').trim();
+    final url = thumb.isNotEmpty ? thumb : (file.fileType == 'image' ? path : '');
+    final icon = Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      color: file.fileColor.withValues(alpha: 0.08),
+      child: Icon(file.fileIcon, color: file.fileColor, size: 20),
+    );
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFDCE8F4)),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF16324F).withValues(alpha: 0.06),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
           ),
-          child: Icon(icon, size: 19, color: iconColor),
-        ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(9),
+        child: url.isEmpty
+            ? icon
+            : WebNetworkImage(
+                url: url,
+                fit: BoxFit.cover,
+                loadingWidget: (_) => icon,
+                errorWidget: (_) => icon,
+              ),
       ),
     );
   }

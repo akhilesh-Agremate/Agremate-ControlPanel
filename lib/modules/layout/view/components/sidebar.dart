@@ -9,6 +9,8 @@ import 'package:agremate_admin/modules/property/controller/property_controller.d
 import 'package:agremate_admin/modules/services/controller/services_controller.dart';
 import 'package:agremate_admin/modules/finance/controller/finance_controller.dart';
 import 'package:agremate_admin/modules/documents/controller/document_controller.dart';
+import 'package:agremate_admin/modules/account/controller/account_controller.dart';
+import 'package:agremate_admin/core/widgets/user_avatar.dart';
 
 class Sidebar extends StatelessWidget {
   const Sidebar({super.key,this.collapsed = false});
@@ -93,6 +95,7 @@ class Sidebar extends StatelessWidget {
                   () => _NavItem(
                     collapsed: collapsed,
                     icon: Icons.person_rounded,
+                    leading: _accountAvatar(auth, nav.currentIndex.value == 7),
                     label: 'My Account',
                     isActive: nav.currentIndex.value == 7,
                     onTap: () => nav.changePage(7),
@@ -129,6 +132,66 @@ class Sidebar extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  Widget? _accountAvatar(AuthController auth, bool active) {
+    if (!auth.isLandlord && !auth.isTenant) return null;
+    if (Get.isRegistered<PropertyController>()) {
+      Get.find<PropertyController>().loadUsersIfNeeded();
+    }
+    final account = Get.isRegistered<AccountController>()
+        ? Get.find<AccountController>().user.value
+        : null;
+    final name = (account?.name.trim().isNotEmpty == true
+            ? account!.name
+            : auth.userName.value)
+        .trim();
+    return UserAvatar(
+      name: name.isEmpty ? 'U' : name,
+      imageUrl: _profilePhoto(auth, account?.profilePictureUrl),
+      size: 22,
+      color: active ? Colors.white : AppTheme.brandSteelBlue,
+      textColor: active ? AppTheme.brandSteelBlue : Colors.white,
+    );
+  }
+
+  String? _profilePhoto(AuthController auth, String? fromAccount) {
+    final direct = (fromAccount ?? '').trim();
+    if (direct.isNotEmpty) return direct;
+    if (!Get.isRegistered<PropertyController>()) return null;
+    final pc = Get.find<PropertyController>();
+    final ids = auth.identityIds.map((e) => e.toLowerCase()).toSet();
+    final phone = auth.userPhone.value.replaceAll(RegExp(r'\D'), '');
+    final email = auth.userEmail.value.trim().toLowerCase();
+    final name = auth.userName.value.trim().toLowerCase();
+
+    bool same(String id, String personPhone, String personEmail, String personName) {
+      final digits = personPhone.replaceAll(RegExp(r'\D'), '');
+      return ids.contains(id.toLowerCase()) ||
+          (email.isNotEmpty && personEmail.trim().toLowerCase() == email) ||
+          (phone.isNotEmpty &&
+              digits.isNotEmpty &&
+              (digits == phone || digits.endsWith(phone) || phone.endsWith(digits))) ||
+          (name.isNotEmpty && personName.trim().toLowerCase() == name);
+    }
+
+    if (auth.isLandlord) {
+      for (final landlord in pc.landlords) {
+        if (same(landlord.id, landlord.phone, landlord.email, landlord.name)) {
+          final url = (landlord.profilePictureUrl ?? '').trim();
+          if (url.isNotEmpty) return url;
+        }
+      }
+    }
+    if (auth.isTenant) {
+      for (final tenant in pc.tenants) {
+        if (same(tenant.id, tenant.phone, tenant.email, tenant.name)) {
+          final url = (tenant.profilePictureUrl ?? '').trim();
+          if (url.isNotEmpty) return url;
+        }
+      }
+    }
+    return null;
   }
 
   void _onSidebarDoubleTap(NavigationController nav, VoidCallback openPage) {
@@ -400,6 +463,7 @@ class Sidebar extends StatelessWidget {
 
 class _NavItem extends StatefulWidget {
   final IconData icon;
+  final Widget? leading;
   final String label;
   final bool isActive;
   final bool isLogout;
@@ -409,6 +473,7 @@ class _NavItem extends StatefulWidget {
 
   const _NavItem({
     required this.icon,
+    this.leading,
     required this.label,
     required this.isActive,
     this.isLogout = false,
@@ -479,7 +544,7 @@ class _NavItemState extends State<_NavItem> {
               ? MainAxisAlignment.center
               : MainAxisAlignment.start,
           children: [
-            Icon(widget.icon, color: fg, size: 20),
+            widget.leading ?? Icon(widget.icon, color: fg, size: 20),
             if (!widget.collapsed) ...[
               const SizedBox(width: 14),
               Expanded(

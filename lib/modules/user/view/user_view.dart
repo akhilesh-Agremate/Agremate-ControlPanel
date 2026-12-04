@@ -280,8 +280,8 @@ class _UserViewState extends State<UserView> {
     return other == phone || other.endsWith(phone) || phone.endsWith(other);
   }
 
-  void _openLinkedProperty(
-      BuildContext ctx, String? propertyId, String? propertyName) {
+  Future<void> _openLinkedProperty(
+      BuildContext ctx, String? propertyId, String? propertyName) async {
     final pc = Get.find<PropertyController>();
     final nav = Get.find<NavigationController>();
     final fullProperty = pc.properties.firstWhereOrNull(
@@ -291,14 +291,14 @@ class _UserViewState extends State<UserView> {
               propertyName.isNotEmpty &&
               p.name.toLowerCase() == propertyName.toLowerCase()),
     );
-    if (fullProperty != null) {
-      pc.returnTabIndex.value = 6;
-      pc.selectedProperty.value = fullProperty;
-      nav.currentIndex.value = 1;
-      Navigator.pop(ctx);
-    } else {
+    if (fullProperty == null) {
       AppToast.warning('Full property details not found');
+      return;
     }
+    pc.returnTabIndex.value = 6;
+    Navigator.pop(ctx);
+    nav.currentIndex.value = 1;
+    await pc.openPropertyDetails(fullProperty);
   }
 
   void _showLandlordDetailDialog(BuildContext context, LandlordModel landlord) {

@@ -81,6 +81,7 @@ class AccountController extends GetxController {
       phone: _auth.userPhone.value.trim(),
       role: _auth.roleLabel,
       createdAt: sameUser ? previous.createdAt : null,
+      profilePictureUrl: sameUser ? previous.profilePictureUrl : null,
     );
     _loadRemote();
   }
