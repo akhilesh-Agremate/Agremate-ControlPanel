@@ -10,6 +10,24 @@ class _WebImageTapSlot {
 
 final _webImageTaps = <String, _WebImageTapSlot>{};
 
+void _ensureMontserratForOverlay() {
+  if (html.document.getElementById('agremate-montserrat-overlay') != null) {
+    return;
+  }
+  final style = html.StyleElement()
+    ..id = 'agremate-montserrat-overlay'
+    ..text = '''
+@font-face {
+  font-family: 'Montserrat';
+  src: url('assets/fonts/Montserrat-VariableFont_wght.ttf') format('truetype-variations'),
+       url('assets/assets/fonts/Montserrat-VariableFont_wght.ttf') format('truetype-variations');
+  font-weight: 100 900;
+  font-style: normal;
+}
+''';
+  html.document.head?.append(style);
+}
+
 class WebNetworkImage extends StatefulWidget {
   final String url;
   final BoxFit fit;
@@ -18,6 +36,10 @@ class WebNetworkImage extends StatefulWidget {
   final VoidCallback? onTap;
   final String viewIdSuffix;
   final bool grey;
+  final String? overlayText;
+  final bool overlayCompact;
+  final bool overlayHotDeal;
+  final bool overlayPendingConfirmation;
 
   const WebNetworkImage({
     super.key,
@@ -28,6 +50,10 @@ class WebNetworkImage extends StatefulWidget {
     this.onTap,
     this.viewIdSuffix = '',
     this.grey = false,
+    this.overlayText,
+    this.overlayCompact = false,
+    this.overlayHotDeal = false,
+    this.overlayPendingConfirmation = false,
   });
 
   @override
@@ -40,7 +66,10 @@ class _WebNetworkImageState extends State<WebNetworkImage> {
 
   String _makeViewId() {
     return 'web-image-${widget.url.hashCode}-${widget.viewIdSuffix}'
-        '${widget.onTap == null ? '-pass' : '-tap'}${widget.grey ? '-grey' : ''}';
+        '${widget.onTap == null ? '-pass' : '-tap'}${widget.grey ? '-grey' : ''}'
+        '${(widget.overlayText ?? '').isEmpty ? '' : '-ov${widget.overlayText.hashCode}'}'
+        '${widget.overlayHotDeal ? '-hd' : ''}'
+        '${widget.overlayPendingConfirmation ? '-pc' : ''}';
   }
 
   void _bindTap(String viewId) {
@@ -108,8 +137,10 @@ class _WebNetworkImageState extends State<WebNetworkImage> {
     try {
       ui_web.platformViewRegistry.registerViewFactory(viewId, (int _) {
         final box = html.DivElement()
+          ..style.position = 'relative'
           ..style.width = '100%'
           ..style.height = '100%'
+          ..style.overflow = 'hidden'
           ..style.pointerEvents = widget.onTap == null ? 'none' : 'auto'
           ..style.cursor = widget.onTap == null ? 'default' : 'pointer';
         if (widget.grey) box.style.filter = 'grayscale(1)';
@@ -118,9 +149,95 @@ class _WebNetworkImageState extends State<WebNetworkImage> {
           ..style.width = '100%'
           ..style.height = '100%'
           ..style.objectFit = widget.fit == BoxFit.contain ? 'contain' : 'cover'
-          ..style.pointerEvents = 'none';
+          ..style.pointerEvents = 'none'
+          ..style.display = 'block';
         if (widget.grey) img.style.filter = 'grayscale(1)';
         box.append(img);
+        final overlay = (widget.overlayText ?? '').trim();
+        if (overlay.isNotEmpty) {
+          _ensureMontserratForOverlay();
+          final compact = widget.overlayCompact;
+          final badge = html.DivElement()
+            ..text = overlay
+            ..style.position = 'absolute'
+            ..style.left = compact ? '8px' : '12px'
+            ..style.bottom = compact ? '8px' : '12px'
+            ..style.maxWidth = compact ? 'calc(100% - 16px)' : 'calc(100% - 24px)'
+            ..style.overflow = 'hidden'
+            ..style.textOverflow = 'ellipsis'
+            ..style.whiteSpace = 'nowrap'
+            ..style.padding = compact ? '5px 8px' : '7px 12px'
+            ..style.backgroundColor = '#1F6FE5'
+            ..style.color = '#ffffff'
+            ..style.fontFamily = 'Montserrat'
+            ..style.fontSize = '13px'
+            ..style.fontWeight = '700'
+            ..style.lineHeight = '1.2'
+            ..style.letterSpacing = '0'
+            ..style.borderRadius = '20px'
+            ..style.boxSizing = 'border-box'
+            ..style.pointerEvents = 'none'
+            ..style.zIndex = '2';
+          box.append(badge);
+        }
+        if (widget.overlayPendingConfirmation) {
+          _ensureMontserratForOverlay();
+          final compact = widget.overlayCompact;
+          final pending = html.DivElement()
+            ..text = 'Pending Confirmation'
+            ..style.position = 'absolute'
+            ..style.top = compact ? '8px' : '10px'
+            ..style.left = compact ? '8px' : '10px'
+            ..style.maxWidth = compact ? 'calc(100% - 16px)' : 'calc(100% - 24px)'
+            ..style.overflow = 'hidden'
+            ..style.textOverflow = 'ellipsis'
+            ..style.whiteSpace = 'nowrap'
+            ..style.padding = '4px 10px'
+            ..style.backgroundColor = '#F3F4F6'
+            ..style.color = '#4B5563'
+            ..style.fontFamily = 'Montserrat'
+            ..style.fontSize = '11px'
+            ..style.fontWeight = '700'
+            ..style.lineHeight = '1.2'
+            ..style.border = '1px solid #D1D5DB'
+            ..style.borderRadius = '8px'
+            ..style.boxSizing = 'border-box'
+            ..style.pointerEvents = 'none'
+            ..style.zIndex = '3';
+          box.append(pending);
+        }
+        if (widget.overlayHotDeal) {
+          _ensureMontserratForOverlay();
+          final compact = widget.overlayCompact;
+          final hotDeal = html.DivElement()
+            ..style.position = 'absolute'
+            ..style.top = compact ? '8px' : '10px'
+            ..style.right = compact ? '8px' : '10px'
+            ..style.display = 'flex'
+            ..style.alignItems = 'center'
+            ..style.padding = '4px 8px'
+            ..style.backgroundColor = '#FFF1F0'
+            ..style.borderRadius = '20px'
+            ..style.boxSizing = 'border-box'
+            ..style.pointerEvents = 'none'
+            ..style.zIndex = '3';
+          final flame = html.SpanElement()
+            ..text = '🔥'
+            ..style.fontSize = '12px'
+            ..style.lineHeight = '1'
+            ..style.marginRight = '4px';
+          final label = html.SpanElement()
+            ..text = 'Hot Deal'
+            ..style.fontFamily = 'Montserrat'
+            ..style.fontSize = '11px'
+            ..style.fontWeight = '800'
+            ..style.color = '#E53935'
+            ..style.lineHeight = '1.2'
+            ..style.whiteSpace = 'nowrap';
+          hotDeal.append(flame);
+          hotDeal.append(label);
+          box.append(hotDeal);
+        }
         if (widget.onTap != null) {
           box.onClick.listen((event) {
             event.preventDefault();

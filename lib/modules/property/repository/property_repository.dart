@@ -13,7 +13,9 @@ import 'package:dio/dio.dart' as dio;
 import 'package:agremate_admin/modules/property/view/components/add_property_panel.dart'
     show PickedFile;
 import '../model/amenity_model.dart';
+import 'package:agremate_admin/core/enums/property_kind.dart';
 import 'package:agremate_admin/core/utils/app_logger.dart';
+import 'package:agremate_admin/core/utils/identity_ids.dart';
 import 'package:agremate_admin/core/widgets/app_toast.dart';
 import 'package:get_storage/get_storage.dart';
 
@@ -66,7 +68,10 @@ class PropertyRepository {
         auth.phoneNumber.value.trim().isNotEmpty) {
       auth.userPhone.value = auth.phoneNumber.value.trim();
     }
+    auth.persistIdentity();
+  }
 
+  Future<void> _hydrateIdentityFromUserApis(AuthController auth) async {
     void absorb(dynamic node, [int depth = 0]) {
       if (node is! Map || depth > 3) return;
       for (final key in ['id', 'userId', 'landlordId', 'tenantId', 'agremateId']) {
@@ -93,17 +98,17 @@ class PropertyRepository {
       absorb(node['role'], depth + 1);
     }
 
-    Future<void> absorbEndpoint(String endpoint, {Map<String, dynamic>? query}) async {
+    Future<void> absorbEndpoint(String endpoint) async {
       try {
-        final response = await DioClient.instance.get(
-          endpoint,
-          queryParameters: query,
-        );
+        final response = await DioClient.instance.get(endpoint);
         dynamic data = response.data;
         if (data is Map && data['result'] != null) data = data['result'];
         absorb(data);
       } catch (e) {
-        AppLogger.w('PropertyRepository', 'Identity hydrate failed for $endpoint: $e');
+        AppLogger.w(
+          'PropertyRepository',
+          'Identity hydrate failed for $endpoint: $e',
+        );
       }
     }
 
@@ -119,7 +124,7 @@ class PropertyRepository {
       for (final p in list) {
         if (p.id.isNotEmpty) {
           combined[p.id] = p;
-      } else {
+        } else {
           combined['anon-$fallbackIndex'] = p;
           fallbackIndex++;
         }
@@ -140,7 +145,7 @@ class PropertyRepository {
     if (!auth.isRestrictedRole) return properties;
 
     await _hydrateIdentity(auth);
-    final filtered = _filterForCurrentUser(properties, auth);
+    var filtered = _filterForCurrentUser(properties, auth);
     AppLogger.i(
       'PropertyRepository',
       'Role filter role=${auth.role.value} in=${properties.length} out=${filtered.length} ids=${auth.identityIds.length}',
@@ -150,14 +155,11 @@ class PropertyRepository {
       return filtered;
     }
 
-    final mine = await _fetchTokenScopedProperties();
-    if (mine.isNotEmpty) {
-      AppLogger.i(
-        'PropertyRepository',
-        'Restricted-role token-scoped fallback count=${mine.length}',
-      );
-      _applyLoggedInLandlordName(mine);
-      return mine;
+    await _hydrateIdentityFromUserApis(auth);
+    filtered = _filterForCurrentUser(properties, auth);
+    if (filtered.isNotEmpty) {
+      _applyLoggedInLandlordName(filtered);
+      return filtered;
     }
 
     if (auth.isLandlord) {
@@ -171,12 +173,10 @@ class PropertyRepository {
           final landlord = LandlordModel.fromJson(map);
           final userId = (map['userId'] ?? map['id'] ?? landlord.id).toString();
           if (_matchesLoggedInUser(
-                auth,
-                userId,
-                landlord.phone,
-                landlord.name,
-              ) ||
-              _matchesLoggedInUser(auth, landlord.id, landlord.phone, landlord.name)) {
+            auth,
+            [userId, landlord.id, landlord.userId],
+            landlord.phone,
+          )) {
             for (final p in landlord.properties) {
               if (p.id.isNotEmpty) linkedIds.add(p.id);
             }
@@ -200,6 +200,51 @@ class PropertyRepository {
           'Landlord fallback via landlords failed: $e',
         );
       }
+    }
+
+    if (auth.isTenant) {
+      try {
+        final response = await DioClient.instance.get(AppEndpoints.allTenants);
+        final raw = _extractList(response.data);
+        final linkedIds = <String>{};
+        for (final row in raw.whereType<Map>()) {
+          final map = Map<String, dynamic>.from(row);
+          final tenant = TenantModel.fromJson(map);
+          if (_matchesLoggedInUser(
+            auth,
+            [tenant.id, tenant.userId],
+            tenant.phone,
+          )) {
+            for (final p in tenant.properties) {
+              if (p.id.isNotEmpty) linkedIds.add(p.id);
+            }
+            final pid = (map['propertyId'] ?? '').toString().trim();
+            if (pid.isNotEmpty) linkedIds.add(pid);
+          }
+        }
+        if (linkedIds.isNotEmpty) {
+          final matched =
+              properties.where((p) => linkedIds.contains(p.id)).toList();
+          if (matched.isNotEmpty) {
+            return matched;
+          }
+        }
+      } catch (e) {
+        AppLogger.w(
+          'PropertyRepository',
+          'Tenant fallback via tenants failed: $e',
+        );
+      }
+    }
+
+    final mine = await _fetchTokenScopedProperties();
+    if (mine.isNotEmpty) {
+      AppLogger.i(
+        'PropertyRepository',
+        'Restricted-role token-scoped fallback count=${mine.length}',
+      );
+      _applyLoggedInLandlordName(mine);
+      return mine;
     }
 
     if (properties.isNotEmpty) {
@@ -296,9 +341,22 @@ class PropertyRepository {
 
     final result = _extractList(response.data);
     AppLogger.i('PropertyRepository', 'getAllProperties count=${result.length}');
-    return result
+      return result
         .whereType<Map>()
         .map((json) => PropertyModel.fromJson(Map<String, dynamic>.from(json)))
+          .toList();
+  }
+
+  Future<List<Map<String, dynamic>>> getPropertyRequests(String propertyId) async {
+    final response = await DioClient.instance.get(
+      '${AppEndpoints.adminDashboardProperties}/$propertyId/requests',
+    );
+    final body = response.data;
+    final result = body is Map ? body['result'] : null;
+    if (result is! List) return [];
+    return result
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
         .toList();
   }
 
@@ -323,21 +381,9 @@ class PropertyRepository {
     final phone = auth.userPhone.value.isNotEmpty
         ? auth.userPhone.value
         : auth.phoneNumber.value;
-    final name = auth.userName.value.trim().toLowerCase();
     final email = auth.userEmail.value.trim().toLowerCase();
 
-    bool matchesId(String? value) {
-      if (ids.isEmpty || value == null || value.isEmpty) return false;
-      final needle = value.trim().toLowerCase();
-      return ids.any((id) => id.toLowerCase() == needle);
-    }
-
-    bool matchesName(String? value) {
-      if (value == null || value.isEmpty || name.isEmpty) return false;
-      final n = value.trim().toLowerCase();
-      if (n == 'n/a') return false;
-      return n == name;
-    }
+    bool matchesId(String? value) => IdentityIds.anyMatch(ids, [value]);
 
     bool matchesEmail(String? value) {
       if (value == null || value.isEmpty || email.isEmpty) return false;
@@ -347,25 +393,19 @@ class PropertyRepository {
     return properties.where((p) {
       final landlordObj =
           p.rawJson['landlord'] is Map ? p.rawJson['landlord'] as Map : {};
-      final isLandlordProperty = matchesId(p.landlordId) ||
+      final isLandlordProperty = IdentityIds.anyMatch(ids, p.landlordIdentityIds) ||
           matchesId(landlordObj['userId']?.toString()) ||
           matchesId(landlordObj['id']?.toString()) ||
           matchesId(landlordObj['landlordId']?.toString()) ||
           matchesId(p.rawJson['landlordUserId']?.toString()) ||
           matchesId(p.rawJson['ownerId']?.toString()) ||
-          matchesId(p.rawJson['createdBy']?.toString()) ||
-          matchesId(p.rawJson['userId']?.toString()) ||
           _samePhone(p.landlordPhone, phone) ||
           _samePhone(landlordObj['phone']?.toString(), phone) ||
           _samePhone(landlordObj['phoneNumber']?.toString(), phone) ||
-          matchesName(p.landlordName) ||
-          matchesName(landlordObj['name']?.toString()) ||
-          matchesName(landlordObj['fullName']?.toString()) ||
           matchesEmail(p.landlordEmail) ||
           matchesEmail(landlordObj['email']?.toString());
-      final isTenantProperty = p.tenantIds.any((id) => matchesId(id)) ||
-          _samePhone(p.primaryTenantPhone, phone) ||
-          matchesName(p.primaryTenantName);
+      final isTenantProperty = IdentityIds.anyMatch(ids, p.tenantIds) ||
+          _samePhone(p.primaryTenantPhone, phone);
 
       if (auth.isLandlord) return isLandlordProperty;
       if (auth.isTenant) return isTenantProperty;
@@ -378,9 +418,6 @@ class PropertyRepository {
   static const String _uploadCategory = 'TempPropertyUploads';
   static const String _propertyImages = 'PropertyImages';
   static const String _propertyDocuments = 'PropertyDocuments';
-
-  int _propertyTypeFor(Map<String, dynamic> data) =>
-      (data['propertyType'] as int?) ?? 0;
 
   String _errorText(dio.DioException e) {
     final d = e.response?.data;
@@ -547,27 +584,31 @@ class PropertyRepository {
     );
     AppLogger.d('PropertyRepository', '_uploadFile success');
 
-    final url = _firstUploadText(m, const [
-      'originalUrl',
-      'absolutePath',
-      'thumbnailUrl',
-      'fileUrl',
-      'url',
-      'relativePath',
-    ]);
+    final id = m['id'] ?? m['documentId'] ?? m['documentDetailId'];
+    final absolutePath = _firstUploadText(m, const ['absolutePath']);
+    if (absolutePath.isEmpty) {
+      final uploaded = {
+        'id': id,
+        'fileName': m['fileName'] ?? f.name,
+        'isDeletable': true,
+        'isCover': m['isCover'] == true,
+      };
+      _rememberUploadedImage(uploaded);
+      return uploaded;
+    }
+
     final thumb = _firstUploadText(m, const [
       'thumbnailUrl',
-      'originalUrl',
       'absolutePath',
     ]);
-
     final uploaded = {
-      'id': m['id'] ?? m['documentId'] ?? m['documentDetailId'],
+      'id': id,
       'fileName': m['fileName'] ?? f.name,
-      'absolutePath': url,
+      'absolutePath': absolutePath,
+      'url': absolutePath,
       'relativePath': _firstUploadText(m, const ['relativePath']),
       'thumbnailUrl': thumb,
-      'originalUrl': url,
+      'originalUrl': absolutePath,
       'uploadedTime':
       m['uploadedTime'] ?? DateTime.now().toUtc().toIso8601String(),
       'isDeletable': true,
@@ -665,7 +706,7 @@ class PropertyRepository {
         .toList();
   }
 
-  Future<List<AmenityModel>> getAmenities() => _fetchAmenityList(type:1);
+  Future<List<AmenityModel>> getAmenities() => _fetchAmenityList(type: 1);
   Future<List<AmenityModel>> getFeatures() => _fetchAmenityList(type: 3);
 
   String? _withCountryCode(dynamic p) {
@@ -755,7 +796,8 @@ class PropertyRepository {
         'bathrooms': features['bathrooms'] ?? 0,
         'kitchen': features['kitchens'] ?? 0,
         'builtYear': features['builtYear'] ?? 0,
-        'propertyType': _propertyTypeFor(data),
+        'propertyType': PropertyKind.individual.value,
+        'isHotDeal': data['isHotDeal'] == true,
         if (data['bhkType'] != null) 'bhkType': data['bhkType'],
         if (data['carpetArea'] != null) 'carpetArea': data['carpetArea'],
         if (data['squareFeetArea'] != null) 'squareFeetArea': data['squareFeetArea'],
@@ -831,7 +873,7 @@ class PropertyRepository {
         'name': data['name'],
         'description': data['description'] ?? '',
         'category': 'PG',
-        'propertyType': 7,
+        'propertyType': PropertyKind.pg.value,
         'status': 0,
         'pgType': data['pgType'] ?? 1,
         'genderAllowed': data['genderAllowed'] ?? 1,
@@ -862,6 +904,7 @@ class PropertyRepository {
           'coverImageDocumentDetailId':
               _applyCover(_imagesForRequest(images), data['coverIndex']),
         if (documents.isNotEmpty) 'documents': documents,
+        'isHotDeal': data['isHotDeal'] == true,
       };
 
       AppLogger.i('PropertyRepository', 'Creating PG property');
@@ -939,7 +982,7 @@ class PropertyRepository {
         'name': data['name'],
         'description': data['description'] ?? '',
         'category': 'PG',
-        'propertyType': 7,
+        'propertyType': PropertyKind.pg.value,
         'status': data['status'] ?? 0,
         'pgType': data['pgType'] ?? 1,
         'genderAllowed': data['genderAllowed'] ?? 1,
@@ -972,6 +1015,7 @@ class PropertyRepository {
         'isSelfOwned': data['isSelfOwned'] ?? true,
         'extraProperties': data['extraProperties'],
         if (data['floors'] != null) 'floors': data['floors'],
+        'isHotDeal': data['isHotDeal'] == true,
       };
 
       AppLogger.i('PropertyRepository', 'Update PG property id=$propertyId');
@@ -1304,6 +1348,8 @@ class PropertyRepository {
         if (data['bhkType'] != null) 'bhkType': data['bhkType'],
         if (data['carpetArea'] != null) 'carpetArea': data['carpetArea'],
         if (data['squareFeetArea'] != null) 'squareFeetArea': data['squareFeetArea'],
+        'propertyType': PropertyKind.individual.value,
+        'isHotDeal': data['isHotDeal'] == true,
         'contractReference': raw['contractReference']?.toString() ?? '',
       };
       AppLogger.i(
@@ -1324,28 +1370,44 @@ class PropertyRepository {
     }
   }
 
-  Future<String> deleteProperty(String id) async {
+  Future<Map<String, dynamic>> deleteProperty(String id) async {
     try {
       final response = await DioClient.instance.delete(
         '${AppEndpoints.adminDashboardProperties}/$id',
       );
       AppLogger.i('PropertyRepository', 'deleteProperty status=${response.statusCode}');
       final d = response.data;
-      if (d is Map) {
-        if (d['status'] == false) {
-          throw Exception(d['message'] ?? 'Failed to delete property');
-        }
-        final resultMsg = d['result']?.toString().trim() ?? '';
-        if (resultMsg.isNotEmpty && resultMsg.toLowerCase() != 'null') {
-          return resultMsg;
-        }
-        final msg = d['message']?.toString().trim() ?? '';
-        if (msg.isNotEmpty && msg.toLowerCase() != 'null' && msg.toLowerCase() != 'success') {
-          return msg;
-        }
-        return 'Property soft-deleted successfully.';
+      if (d is Map && d['status'] == false) {
+        throw Exception(d['message'] ?? 'Failed to delete property');
       }
-      return 'Property soft-deleted successfully.';
+      var deleted = false;
+      var requiresConfirmation = false;
+      var message = 'Property soft-deleted successfully.';
+      if (d is Map) {
+        final msg = (d['message'] ?? '').toString().trim();
+        if (msg.isNotEmpty && msg.toLowerCase() != 'null') message = msg;
+        final result = d['result'];
+        if (result is Map) {
+          deleted = result['deleted'] == true;
+          requiresConfirmation = result['requiresConfirmation'] == true;
+          final resultMsg = (result['message'] ?? '').toString().trim();
+          if (resultMsg.isNotEmpty && resultMsg.toLowerCase() != 'null') {
+            message = resultMsg;
+          }
+        } else if (result is String && result.trim().isNotEmpty) {
+          message = result.trim();
+          deleted = true;
+        } else {
+          deleted = true;
+        }
+      } else {
+        deleted = true;
+      }
+      return {
+        'deleted': deleted,
+        'requiresConfirmation': requiresConfirmation,
+        'message': message,
+      };
     } on dio.DioException catch (e) {
       final msg = _errorText(e);
       AppLogger.e('PropertyRepository', 'deleteProperty Dio error: $msg', e);
@@ -1353,6 +1415,21 @@ class PropertyRepository {
     } catch (e, stack) {
       AppLogger.e('PropertyRepository', 'deleteProperty error', e, stack);
       rethrow;
+    }
+  }
+
+  Future<Map<String, dynamic>?> getDeleteRequestStatus(String id) async {
+    try {
+      final response = await DioClient.instance.get(
+        AppEndpoints.adminDashboardPropertyDeleteRequestStatus(id),
+      );
+      final d = response.data;
+      if (d is Map && d['result'] is Map) {
+        return Map<String, dynamic>.from(d['result']);
+      }
+      return null;
+    } catch (_) {
+      return null;
     }
   }
 
@@ -1418,6 +1495,63 @@ class PropertyRepository {
       uploaded.isNotEmpty ? uploaded : DateTime.now().toUtc().toIso8601String(),
       'isDeletable': d['isDeletable'] ?? true,
     };
+  }
+
+  Future<List<PropertyModel>> getDeletedProperties() async {
+    final properties = await _fetchPropertyList(
+      '${AppEndpoints.adminDashboardProperties}?status=deleted',
+    );
+    final scoped = await _scopeForCurrentUser(properties);
+    _applyLoggedInLandlordName(scoped);
+    return scoped;
+  }
+
+  Future<String> restoreProperty(String id) async {
+    try {
+      final response = await DioClient.instance.post(
+        '${AppEndpoints.adminDashboardProperties}/$id/restore',
+      );
+      final d = response.data;
+      if (d is Map && d['status'] == false) {
+        throw Exception(d['message'] ?? 'Failed to restore property');
+      }
+      final message = d is Map ? (d['message'] ?? '').toString() : '';
+      if (message.isNotEmpty) return message;
+      return 'Property restored successfully.';
+    } on dio.DioException catch (e) {
+      throw Exception(_errorText(e));
+    }
+  }
+
+  Future<void> updateHotDeal(String id, bool isHotDeal) async {
+    try {
+      final response = await DioClient.instance.patch(
+        AppEndpoints.adminDashboardPropertyHotDeal(id),
+        data: {'isHotDeal': isHotDeal},
+        options: dio.Options(contentType: 'application/json'),
+      );
+      final d = response.data;
+      if (d is Map && d['status'] == false) {
+        throw Exception(d['message'] ?? 'Failed to update hot deal');
+      }
+    } on dio.DioException catch (e) {
+      throw Exception(_errorText(e));
+    }
+  }
+
+  Future<void> updatePropertyStatus(String id, String status) async {
+    try {
+      final response = await DioClient.instance.patch(
+        '${AppEndpoints.adminDashboardProperties}/$id/status',
+        data: {'status': status},
+      );
+      final d = response.data;
+      if (d is Map && d['status'] == false) {
+        throw Exception(d['message'] ?? 'Failed to update status');
+      }
+    } on dio.DioException catch (e) {
+      throw Exception(_errorText(e));
+    }
   }
 
   Future<PropertyModel> getPropertyById(String id) async {
@@ -1542,26 +1676,14 @@ class PropertyRepository {
 
   bool _matchesLoggedInUser(
       AuthController auth,
-      String id,
+      Iterable<String?> ids,
       String phone,
-      String name,
       ) {
-    final ids = auth.identityIds;
+    if (IdentityIds.anyMatch(auth.identityIds, ids)) return true;
     final userPhone = auth.userPhone.value.isNotEmpty
         ? auth.userPhone.value
         : auth.phoneNumber.value;
-    final userName = auth.userName.value.trim().toLowerCase();
-    final needle = id.trim().toLowerCase();
-    if (needle.isNotEmpty &&
-        ids.any((value) => value.toLowerCase() == needle)) {
-      return true;
-    }
     if (_samePhone(phone, userPhone)) return true;
-    if (userName.isNotEmpty &&
-        name.trim().toLowerCase() == userName &&
-        name.trim().toLowerCase() != 'n/a') {
-      return true;
-    }
     return false;
   }
 
@@ -1573,7 +1695,7 @@ class PropertyRepository {
     if (!auth.isRestrictedRole) return landlords;
     if (auth.isLandlord) {
       return landlords
-          .where((l) => _matchesLoggedInUser(auth, l.id, l.phone, l.name))
+          .where((l) => _matchesLoggedInUser(auth, [l.id, l.userId], l.phone))
           .toList();
     }
     return landlords;
@@ -1585,10 +1707,103 @@ class PropertyRepository {
     if (!auth.isRestrictedRole) return tenants;
     if (auth.isTenant) {
       return tenants
-          .where((t) => _matchesLoggedInUser(auth, t.id, t.phone, t.name))
+          .where((t) => _matchesLoggedInUser(auth, [t.id, t.userId], t.phone))
           .toList();
     }
     return tenants;
+  }
+
+  Future<List<Map<String, String>>> searchRegisteredLandlords(
+    String search,
+  ) async {
+    try {
+      final response = await DioClient.instance.get(
+        AppEndpoints.superAdminPeople,
+        queryParameters: {
+          'tab': 'landlords',
+          'search': search,
+          'page': 1,
+          'pageSize': 20,
+        },
+      );
+      final data = response.data;
+      if (data is Map && data['status'] == false) {
+        throw Exception(
+          (data['message'] ?? 'Failed to search landlords').toString(),
+        );
+      }
+      final out = <Map<String, String>>[];
+      final seen = <String>{};
+      for (final item in _peopleItems(data)) {
+        if (item is! Map) continue;
+        final hit = _landlordHitFromPeople(Map<String, dynamic>.from(item));
+        if (hit == null) continue;
+        final key =
+            '${hit['userId']}|${_phoneDigits(hit['phone'])}|${hit['name']}';
+        if (!seen.add(key)) continue;
+        out.add(hit);
+      }
+      AppLogger.i(
+        'PropertyRepository',
+        'searchRegisteredLandlords q=$search count=${out.length}',
+      );
+      return out;
+    } on dio.DioException catch (e) {
+      if (e.response?.statusCode == 403) {
+        throw Exception(
+          'You do not have permission to search registered landlords.',
+        );
+      }
+      throw Exception(_errorText(e));
+    }
+  }
+
+  Map<String, String>? _landlordHitFromPeople(Map<String, dynamic> item) {
+    Map<String, dynamic> asMap(dynamic value) =>
+        value is Map ? Map<String, dynamic>.from(value) : const {};
+    final user = asMap(item['user'] ?? item['landlord'] ?? item['profile']);
+    String pick(List<String> keys) {
+      for (final key in keys) {
+        final v = (item[key] ?? user[key])?.toString().trim() ?? '';
+        if (v.isNotEmpty && v.toLowerCase() != 'null') return v;
+      }
+      return '';
+    }
+
+    final name = pick(['name', 'fullName', 'landlordName', 'displayName']);
+    final phone = pick(['phone', 'phoneNumber', 'mobile', 'mobileNumber']);
+    final email = pick(['email', 'emailId']);
+    final userId = pick(['userId', 'id', 'landlordId']);
+    if (name.isEmpty && phone.isEmpty) return null;
+    return {
+      'userId': userId,
+      'name': name,
+      'phone': phone,
+      'email': email,
+    };
+  }
+
+  List<dynamic> _peopleItems(dynamic data) {
+    if (data is List) return data;
+    final extracted = _extractList(data);
+    if (extracted.isNotEmpty) return extracted;
+    if (data is! Map) return const [];
+    final nested = data['result'] ?? data['data'] ?? data;
+    if (nested is List) return nested;
+    if (nested is Map) {
+      for (final key in [
+        'items',
+        'data',
+        'people',
+        'users',
+        'landlords',
+        'records',
+      ]) {
+        final v = nested[key];
+        if (v is List) return v;
+      }
+    }
+    return const [];
   }
 
   Future<TenantDetailsModel> getTenantDetails(String userId) async {

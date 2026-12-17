@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:agremate_admin/core/widgets/app_toast.dart';
 import 'package:intl/intl.dart';
+import '../../../../core/enums/property_kind.dart';
 import '../../../../core/utils/responsive.dart';
 import '../../../auth/controller/auth_controller.dart';
 import '../../model/amenity_model.dart';
@@ -187,6 +188,11 @@ class _CreatePgPropertyPanelState extends State<CreatePgPropertyPanel> {
   bool _submitting = false;
   bool _reading = false;
   bool _pgDraftCleared = false;
+  bool isHotDeal = false;
+  bool get _canSetHotDeal {
+    if (!Get.isRegistered<AuthController>()) return false;
+    return Get.find<AuthController>().canSetHotDeal;
+  }
   bool get _showLandlordSection {
     final auth =
     Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
@@ -670,6 +676,7 @@ class _CreatePgPropertyPanelState extends State<CreatePgPropertyPanel> {
         ? Map<String, dynamic>.from(raw['placeDetails'])
         : <String, dynamic>{};
 
+    isHotDeal = PropertyModel.parseHotDeal(raw);
     nameC.text = p.name;
     descC.text = p.description.isNotEmpty
         ? p.description
@@ -2118,7 +2125,7 @@ class _CreatePgPropertyPanelState extends State<CreatePgPropertyPanel> {
       'name': nameC.text.trim(),
       'description': descC.text.trim(),
       'category': 'PG',
-      'propertyType': 7,
+      'propertyType': PropertyKind.pg.value,
       'status': 0,
       'pgType': pgType,
       'genderAllowed': genderAllowed,
@@ -2155,6 +2162,7 @@ class _CreatePgPropertyPanelState extends State<CreatePgPropertyPanel> {
       'existingImages': existingImageUrls,
       'existingDocuments': existingDocs,
       'isSelfOwned': true,
+      'isHotDeal': isHotDeal,
       if (_showLandlordSection)
         'landlord': {
           'name': landlordNameC.text.trim(),
@@ -2403,6 +2411,27 @@ class _CreatePgPropertyPanelState extends State<CreatePgPropertyPanel> {
     _mCard(
       icon: Icons.info_outline,
       title: 'Basic Info',
+      trailing: _canSetHotDeal
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Mark as Hot Deal',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF1E293B),
+                  ),
+                ),
+                Switch(
+                  value: isHotDeal,
+                  activeColor: Colors.white,
+                  activeTrackColor: Color(0xFF2083D5),
+                  onChanged: (v) => setState(() => isHotDeal = v),
+                ),
+              ],
+            )
+          : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -3272,7 +3301,6 @@ class _CreatePgPropertyPanelState extends State<CreatePgPropertyPanel> {
     );
   }
 
-  /// Underline-style field, like the mobile app.
   Widget _uField(
       String label,
       String hint,
@@ -3342,7 +3370,6 @@ class _CreatePgPropertyPanelState extends State<CreatePgPropertyPanel> {
     );
   }
 
-  /// Rounded grey box field (used for rent, like the mobile app).
   Widget _boxField(
       String label,
       String hint,

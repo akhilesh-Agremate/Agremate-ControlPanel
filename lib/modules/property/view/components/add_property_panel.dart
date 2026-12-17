@@ -158,6 +158,15 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
   final landlordNameC = TextEditingController();
   final landlordPhoneC = TextEditingController();
   final landlordEmailC = TextEditingController();
+  final landlordSearchC = TextEditingController();
+  bool _registeredLandlord = true;
+  bool _landlordPicked = false;
+  Timer? _landlordSearchTimer;
+  int _landlordSearchSeq = 0;
+  bool _landlordSearching = false;
+  bool _fillingLandlord = false;
+  String _landlordSearchError = '';
+  List<Map<String, String>> _landlordHits = [];
   final Set<String> selectedFeatures = {};
   int? bedrooms, bathrooms, kitchens, builtYear;
   final Set<String> selectedAmenityIds = {};
@@ -172,6 +181,7 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
   static const int _maxDocs = 5;
   static const int _maxAtOnce = 10;
 
+  bool isHotDeal = false;
   bool _defaultAmenitiesSet = false;
   bool _submitting = false;
   final List<Map<String, dynamic>> _added = [];
@@ -182,14 +192,26 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
   static const _draftKey = 'agremate_create_property_draft';
 
   bool get _isEdit => widget.initial != null;
+  bool get _canSetHotDeal {
+    if (!Get.isRegistered<AuthController>()) return false;
+    return Get.find<AuthController>().canSetHotDeal;
+  }
   final List<String> existingPhotoUrls = [];
   final List<String> existingPhotoIds = [];
   int coverIndex = 0;
   final List<Map<String, dynamic>> existingDocs = [];
   bool get _showLandlordSection {
     final auth =
-    Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
-    return auth != null && auth.isSuperAdmin;
+        Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
+    if (auth == null) return false;
+    if (auth.isSuperAdmin) return true;
+    if (_isEdit) return false;
+    final role = auth.role.value
+        .replaceAll(' ', '')
+        .replaceAll('-', '')
+        .replaceAll('_', '')
+        .toLowerCase();
+    return role == 'sales' || role.contains('sales');
   }
 
   @override
@@ -690,6 +712,212 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
     return d.length > 10 ? d.substring(d.length - 10) : d;
   }
 
+  void _setLandlordMode(bool registered) {
+    _landlordSearchTimer?.cancel();
+    setState(() {
+      _registeredLandlord = registered;
+      _landlordPicked = false;
+      _landlordHits = [];
+      _landlordSearching = false;
+      _landlordSearchError = '';
+      landlordSearchC.clear();
+      if (registered) {
+        landlordNameC.clear();
+        landlordPhoneC.clear();
+        landlordEmailC.clear();
+      }
+    });
+  }
+
+  void _onRegisteredLandlordTyped(String query) {
+    if (!_registeredLandlord || _isEdit || _fillingLandlord) return;
+    _landlordSearchTimer?.cancel();
+    if (_landlordPicked) {
+      _landlordPicked = false;
+      landlordNameC.clear();
+      landlordPhoneC.clear();
+      landlordEmailC.clear();
+    }
+    final q = query.trim();
+    if (q.length < 2) {
+      if (_landlordHits.isNotEmpty || _landlordSearching) {
+        setState(() {
+          _landlordHits = [];
+          _landlordSearching = false;
+          _landlordSearchError = '';
+        });
+      }
+      return;
+    }
+    _landlordSearchTimer = Timer(const Duration(milliseconds: 400), () {
+      _searchRegisteredLandlords(q);
+    });
+  }
+
+  Future<void> _searchRegisteredLandlords(String query) async {
+    final seq = ++_landlordSearchSeq;
+    setState(() {
+      _landlordSearching = true;
+      _landlordSearchError = '';
+    });
+    try {
+      final hits = await _pc.searchRegisteredLandlords(query);
+      if (!mounted || seq != _landlordSearchSeq) return;
+      setState(() {
+        _landlordHits = hits;
+        _landlordSearching = false;
+        _landlordSearchError = hits.isEmpty ? 'No landlords found' : '';
+      });
+    } catch (e) {
+      if (!mounted || seq != _landlordSearchSeq) return;
+      setState(() {
+        _landlordHits = [];
+        _landlordSearching = false;
+        _landlordSearchError = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  void _pickRegisteredLandlord(Map<String, String> hit) {
+    _landlordSearchTimer?.cancel();
+    _fillingLandlord = true;
+    landlordNameC.text = (hit['name'] ?? '').trim();
+    landlordPhoneC.text = _tenDigits(hit['phone']);
+    landlordEmailC.text = (hit['email'] ?? '').trim();
+    landlordSearchC.clear();
+    setState(() {
+      _landlordPicked = true;
+      _landlordHits = [];
+      _landlordSearching = false;
+      _landlordSearchError = '';
+    });
+    _fillingLandlord = false;
+  }
+
+  void _changeLandlord() {
+    _landlordSearchTimer?.cancel();
+    setState(() {
+      _landlordPicked = false;
+      _landlordHits = [];
+      _landlordSearching = false;
+      _landlordSearchError = '';
+      landlordSearchC.clear();
+      landlordNameC.clear();
+      landlordPhoneC.clear();
+      landlordEmailC.clear();
+    });
+  }
+
+  Widget _changeLandlordAction() {
+    return TextButton(
+      onPressed: _changeLandlord,
+      style: TextButton.styleFrom(
+        foregroundColor: AppColors.primaryBlue,
+        padding: EdgeInsets.zero,
+        minimumSize: const Size(0, 28),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      child: const Text(
+        'Change landlord',
+        style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+      ),
+    );
+  }
+
+  Widget _landlordSuggestionList() {
+    if (!_registeredLandlord) return const SizedBox.shrink();
+    if (_landlordSearching) {
+      return const Padding(
+        padding: EdgeInsets.only(top: 10),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: SizedBox(
+            width: 18,
+            height: 18,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      );
+    }
+    if (_landlordSearchError.isNotEmpty) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Text(
+          _landlordSearchError,
+          style: TextStyle(
+            fontSize: 12,
+            color: _landlordSearchError == 'No landlords found'
+                ? AppColors.textGrey
+                : const Color(0xFFB42318),
+          ),
+        ),
+      );
+    }
+    if (_landlordHits.isEmpty) return const SizedBox.shrink();
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      constraints: const BoxConstraints(maxHeight: 220),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFEDF1F7)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.06),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: ListView.separated(
+        shrinkWrap: true,
+        padding: EdgeInsets.zero,
+        itemCount: _landlordHits.length,
+        separatorBuilder: (_, __) =>
+            const Divider(height: 1, color: Color(0xFFF1F5F9)),
+        itemBuilder: (context, i) {
+          final hit = _landlordHits[i];
+          final phone = _tenDigits(hit['phone']);
+          final email = (hit['email'] ?? '').trim();
+          final sub = [
+            if (phone.isNotEmpty) '+91 $phone',
+            if (email.isNotEmpty) email,
+          ].join('  ·  ');
+          return InkWell(
+            onTap: () => _pickRegisteredLandlord(hit),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    (hit['name'] ?? '').trim().isEmpty
+                        ? 'Landlord'
+                        : hit['name']!.trim(),
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (sub.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      sub,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textGrey,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   num? _numOrNull(dynamic v) {
     if (v == null) return null;
     if (v is num) return v;
@@ -787,6 +1015,7 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
                     raw['email'])
                 ?.toString();
     landlordEmailC.text = (lEmail ?? '').trim();
+    isHotDeal = p.isHotDeal;
 
     final featuresMap =
         raw['features'] is Map
@@ -1188,6 +1417,7 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
   void dispose() {
     if (!_isEdit && !_draftCleared) _saveDraft();
     _descTimer?.cancel();
+    _landlordSearchTimer?.cancel();
     for (final c in [
       nameC,
       descC,
@@ -1213,6 +1443,7 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
       landlordNameC,
       landlordPhoneC,
       landlordEmailC,
+      landlordSearchC,
     ]) {
       c.dispose();
     }
@@ -1831,6 +2062,7 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
         },
       'photos': List<PickedFile>.from(photos),
       'documents': List<PickedFile>.from(documents),
+      'isHotDeal': isHotDeal,
       'coverIndex': coverIndex,
       'existingImages': List<String>.from(existingPhotoUrls),
       'existingImageIds': List<String>.from(existingPhotoIds),
@@ -1904,43 +2136,157 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
       icon: Icons.person_pin_outlined,
       title: 'Landlord Details',
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _field(
+          if (!_isEdit) ...[
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Register new landlord',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF1E293B),
+                    ),
+                  ),
+                ),
+                Switch(
+                  value: !_registeredLandlord,
+                  activeColor: Colors.white,
+                  activeTrackColor: AppColors.primaryBlue,
+                  onChanged: (v) => _setLandlordMode(!v),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+          ],
+          if (_isEdit) ...[
+            _field(
               _mark('Name'),
-            'Name',
-            landlordNameC,
-            validator: (v) => _required(v, 'Landlord Name'),
-          ),
-          const SizedBox(height: 12),
-          _field(
+              'Name',
+              landlordNameC,
+              validator: (v) => _required(v, 'Landlord Name'),
+            ),
+            const SizedBox(height: 12),
+            _field(
               _mark('Phone Number'),
-            'Phone Number',
-            landlordPhoneC,
-            prefix: '+91 ',
-            keyboard: TextInputType.number,
-            formatters: [
-              FilteringTextInputFormatter.digitsOnly,
-              LengthLimitingTextInputFormatter(10),
-            ],
-            validator: (v) {
-              final r = _required(v, 'Phone Number');
-              if (r != null) return r;
-              return v!.length == 10 ? null : 'Enter a 10-digit number';
-            },
-          ),
-          const SizedBox(height: 12),
-          _field(
-            'Email',
-            'Email',
-            landlordEmailC,
-            keyboard: TextInputType.emailAddress,
-            validator: (v) {
-              if (v == null || v.trim().isEmpty) return null;
+              'Phone Number',
+              landlordPhoneC,
+              prefix: '+91 ',
+              keyboard: TextInputType.number,
+              formatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(10),
+              ],
+              validator: (v) {
+                final r = _required(v, 'Phone Number');
+                if (r != null) return r;
+                return v!.length == 10 ? null : 'Enter a 10-digit number';
+              },
+            ),
+            const SizedBox(height: 12),
+            _field(
+              'Email',
+              'Email',
+              landlordEmailC,
+              keyboard: TextInputType.emailAddress,
+              validator: (v) {
+                if (v == null || v.trim().isEmpty) return null;
                 return GetUtils.isEmail(v.trim())
                     ? null
                     : 'Enter a valid email';
-            },
-          ),
+              },
+            ),
+          ] else if (!_registeredLandlord) ...[
+            _field(
+              _mark('Landlord name'),
+              'Landlord name',
+              landlordNameC,
+              validator: (v) => _required(v, 'Landlord name'),
+            ),
+            const SizedBox(height: 12),
+            _field(
+              _mark('Phone'),
+              'Phone number',
+              landlordPhoneC,
+              prefix: '+91 ',
+              keyboard: TextInputType.number,
+              formatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(10),
+              ],
+              validator: (v) {
+                final r = _required(v, 'Phone');
+                if (r != null) return r;
+                return v!.length == 10 ? null : 'Enter a 10-digit number';
+              },
+            ),
+            const SizedBox(height: 12),
+            _field(
+              'Email (optional)',
+              'Email',
+              landlordEmailC,
+              keyboard: TextInputType.emailAddress,
+              validator: (v) {
+                if (v == null || v.trim().isEmpty) return null;
+                return GetUtils.isEmail(v.trim())
+                    ? null
+                    : 'Enter a valid email';
+              },
+            ),
+          ] else if (!_landlordPicked) ...[
+            _field(
+              'Search landlords',
+              'Search by name or phone',
+              landlordSearchC,
+              onChanged: _onRegisteredLandlordTyped,
+              validator: (v) {
+                if (landlordNameC.text.trim().isEmpty ||
+                    landlordPhoneC.text.trim().length != 10) {
+                  return 'Select a registered landlord';
+                }
+                return null;
+              },
+            ),
+            _landlordSuggestionList(),
+          ] else ...[
+            _field(
+              'Landlord name',
+              'Landlord name',
+              landlordNameC,
+              readOnly: true,
+              labelTrailing: _changeLandlordAction(),
+              validator: (v) => _required(v, 'Landlord name'),
+            ),
+            const SizedBox(height: 12),
+            _field(
+              'Phone',
+              'Phone number',
+              landlordPhoneC,
+              prefix: '+91 ',
+              readOnly: true,
+              validator: (v) {
+                final r = _required(v, 'Phone');
+                if (r != null) return r;
+                return v!.length == 10 ? null : 'Enter a 10-digit number';
+              },
+            ),
+            const SizedBox(height: 12),
+            _field(
+              'Email (optional)',
+              'Email',
+              landlordEmailC,
+              readOnly: true,
+              keyboard: TextInputType.emailAddress,
+              validator: (v) {
+                if (v == null || v.trim().isEmpty) return null;
+                return GetUtils.isEmail(v.trim())
+                    ? null
+                    : 'Enter a valid email';
+              },
+            ),
+          ],
         ],
       ),
     ),
@@ -1962,6 +2308,27 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
     _card(
       icon: Icons.info_outline_rounded,
       title: 'Property Details',
+      trailing: _canSetHotDeal
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Mark as Hot Deal',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF1E293B),
+                  ),
+                ),
+                Switch(
+                  value: isHotDeal,
+                  activeColor: Colors.white,
+                  activeTrackColor: AppColors.primaryBlue,
+                  onChanged: (v) => setState(() => isHotDeal = v),
+                ),
+              ],
+            )
+          : null,
       child: Column(
         children: [
           _field(

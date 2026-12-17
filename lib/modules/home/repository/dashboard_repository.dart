@@ -1,9 +1,9 @@
 import 'package:agremate_admin/network_utils/dio_client.dart';
 import 'package:agremate_admin/network_utils/app_end_points.dart';
+import 'package:agremate_admin/modules/home/model/contact_unlock_model.dart';
 import 'package:agremate_admin/modules/home/model/dashboard_overview_model.dart';
 import 'package:agremate_admin/modules/home/model/registered_user_models.dart';
 import 'package:agremate_admin/modules/home/model/rent_collection_model.dart';
-import 'package:agremate_admin/modules/home/model/subscription_model.dart';
 import 'package:agremate_admin/core/utils/app_logger.dart';
 
 class DashboardRepository {
@@ -82,66 +82,6 @@ class DashboardRepository {
           .toList();
     } catch (e, stack) {
       AppLogger.e('DashboardRepository', 'getPendingPayments failed', e, stack);
-      rethrow;
-    }
-  }
-
-  Future<List<SubscriptionModel>> getSubscriptions() async {
-    try {
-      final response = await DioClient.instance.get(
-        AppEndpoints.adminDashboardSubscriptions,
-      );
-      AppLogger.d('DashboardRepository', 'getSubscriptions success status=${response.statusCode}');
-
-      final List<dynamic> result;
-      if (response.data is List) {
-        result = response.data as List<dynamic>;
-      } else if (response.data is Map && response.data['result'] is List) {
-        result = response.data['result'] as List<dynamic>;
-      } else {
-        result = [];
-      }
-
-      return result
-          .whereType<Map>()
-          .map(
-            (json) => SubscriptionModel.fromJson(
-              Map<String, dynamic>.from(json),
-            ),
-          )
-          .toList();
-    } catch (e, stack) {
-      AppLogger.e('DashboardRepository', 'getSubscriptions failed', e, stack);
-      rethrow;
-    }
-  }
-
-  Future<List<SubscriptionModel>> getExpiredSubscriptions() async {
-    try {
-      final response = await DioClient.instance.get(
-        AppEndpoints.adminDashboardExpiredSubscriptions,
-      );
-      AppLogger.d('DashboardRepository', 'getExpiredSubscriptions success status=${response.statusCode}');
-
-      final List<dynamic> result;
-      if (response.data is List) {
-        result = response.data as List<dynamic>;
-      } else if (response.data is Map && response.data['result'] is List) {
-        result = response.data['result'] as List<dynamic>;
-      } else {
-        result = [];
-      }
-
-      return result
-          .whereType<Map>()
-          .map(
-            (json) => SubscriptionModel.fromJson(
-              Map<String, dynamic>.from(json),
-            ),
-          )
-          .toList();
-    } catch (e, stack) {
-      AppLogger.e('DashboardRepository', 'getExpiredSubscriptions failed', e, stack);
       rethrow;
     }
   }
@@ -342,6 +282,35 @@ class DashboardRepository {
       );
       rethrow;
     }
+  }
+
+  Future<Map<String, dynamic>> getContactUnlocks({
+    String? fromDate,
+    String? toDate,
+    int page = 1,
+    int pageSize = 50,
+  }) async {
+    final response = await DioClient.instance.get(
+      AppEndpoints.adminDashboardContactUnlocks,
+      queryParameters: {
+        if (fromDate != null && fromDate.isNotEmpty) 'fromDate': fromDate,
+        if (toDate != null && toDate.isNotEmpty) 'toDate': toDate,
+        'page': page,
+        'pageSize': pageSize,
+      },
+    );
+    final data = response.data;
+    final items = _asMapList(data)
+        .map(ContactUnlockItem.fromJson)
+        .toList();
+    var count = items.length;
+    if (data is Map) {
+      final raw = data['count'];
+      if (raw is num) count = raw.toInt();
+      final parsed = int.tryParse('${raw ?? ''}');
+      if (parsed != null) count = parsed;
+    }
+    return {'items': items, 'count': count};
   }
 
   List<Map<String, dynamic>> _asMapList(dynamic data) {

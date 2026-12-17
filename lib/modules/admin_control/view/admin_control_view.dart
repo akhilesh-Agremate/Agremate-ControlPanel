@@ -6,6 +6,8 @@ import 'package:intl/intl.dart';
 import 'package:agremate_admin/core/theme/theme.dart';
 import 'package:agremate_admin/modules/admin_control/controller/admin_control_controller.dart';
 import 'package:agremate_admin/modules/admin_control/view/components/broadcast_section.dart';
+import 'package:agremate_admin/modules/admin_control/view/components/role_permissions_section.dart';
+import 'package:agremate_admin/modules/auth/controller/auth_controller.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/app_toast.dart';
@@ -18,6 +20,12 @@ class AdminControlView extends StatelessWidget {
     final controller = Get.find<AdminControlController>();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       controller.loadLandlordContactAccess();
+      final auth = Get.isRegistered<AuthController>()
+          ? Get.find<AuthController>()
+          : null;
+      if (auth != null && auth.isSuperAdmin) {
+        controller.loadRolePermissions();
+      }
     });
 
     final wide = MediaQuery.sizeOf(context).width >= 850;
@@ -49,6 +57,11 @@ class AdminControlView extends StatelessWidget {
             const _ArticleCard(),
             const SizedBox(height: 22),
             const BroadcastSection(),
+            if (Get.isRegistered<AuthController>() &&
+                Get.find<AuthController>().isSuperAdmin) ...[
+              const SizedBox(height: 22),
+              const RolePermissionsSection(),
+            ],
           ],
         ),
       ),

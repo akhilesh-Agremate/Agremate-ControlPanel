@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:agremate_admin/core/enums/property_kind.dart';
 import 'package:agremate_admin/modules/property/model/property_model.dart';
 
 class PgPropertyDetailData {
@@ -180,7 +181,7 @@ class PgPropertyDetailData {
       doorNumber: (place['doorNumber'] ?? json['doorNumber'])?.toString(),
       latitude: lat,
       longitude: lng,
-      propertyType: (json['propertyType'] ?? 'PG').toString(),
+      propertyType: PropertyKind.parse(json['propertyType'] ?? json['propertyKind']).label,
       zone: json['zone']?.toString(),
       bedrooms: (json['bedrooms'] as num?)?.toInt() ?? 0,
       bathrooms: (json['bathrooms'] as num?)?.toInt() ?? 0,
@@ -236,7 +237,9 @@ class PgPropertyDetailData {
       amenityLabels: model.amenitiesList.map((a) => a['name'] ?? '').where((s) => s.isNotEmpty).toList(),
       landlord: PgLandlord(
         id: model.landlordId,
-        userId: model.landlordId,
+        userId: model.landlordUserId.isNotEmpty
+            ? model.landlordUserId
+            : model.landlordId,
         name: model.landlordName,
         phone: model.landlordPhone ?? '',
         email: model.landlordEmail ?? '',

@@ -284,6 +284,99 @@ class AdminControlRepository {
     }
   }
 
+  Future<List<Map<String, dynamic>>> getRolePermissions() async {
+    AppLogger.i('AdminControlRepository', 'getRolePermissions');
+    try {
+      final response = await DioClient.instance.get(
+        AppEndpoints.rolePermissions,
+      );
+      final data = response.data;
+      _throwIfFailed(data, 'Failed to load role permissions');
+      return _parseRolePermissions(_apiData(data));
+    } on DioException catch (e) {
+      throw Exception(
+        _apiMessage(e.response?.data, 'Failed to load role permissions'),
+      );
+    }
+  }
+
+  Future<void> updateRolePermissions({
+    required String roleName,
+    required String permissionKey,
+    required bool isAllowed,
+  }) async {
+    AppLogger.i(
+      'AdminControlRepository',
+      'updateRolePermissions role=$roleName key=$permissionKey allowed=$isAllowed',
+    );
+    try {
+      final response = await DioClient.instance.patch(
+        AppEndpoints.rolePermissions,
+        data: {
+          'roleName': roleName,
+          'permissions': [
+            {'permissionKey': permissionKey, 'isAllowed': isAllowed},
+          ],
+        },
+      );
+      _throwIfFailed(response.data, 'Failed to update role permissions');
+    } on DioException catch (e) {
+      throw Exception(
+        _apiMessage(e.response?.data, 'Failed to update role permissions'),
+      );
+    }
+  }
+
+  List<Map<String, dynamic>> _parseRolePermissions(dynamic raw) {
+    List list = const [];
+    if (raw is List) {
+      list = raw;
+    } else if (raw is Map) {
+      for (final key in ['roles', 'items', 'data', 'result']) {
+        final v = raw[key];
+        if (v is List) {
+          list = v;
+          break;
+        }
+      }
+    }
+    final out = <Map<String, dynamic>>[];
+    for (final item in list) {
+      if (item is! Map) continue;
+      final map = Map<String, dynamic>.from(item);
+      final name = (map['roleName'] ??
+              map['role'] ??
+              map['name'] ??
+              '')
+          .toString()
+          .trim();
+      if (name.isEmpty) continue;
+      final permsRaw = map['permissions'] ?? map['items'] ?? const [];
+      final permissions = <Map<String, dynamic>>[];
+      if (permsRaw is List) {
+        for (final p in permsRaw) {
+          if (p is! Map) continue;
+          final pm = Map<String, dynamic>.from(p);
+          final key = (pm['permissionKey'] ?? pm['key'] ?? '').toString().trim();
+          if (key.isEmpty) continue;
+          permissions.add({
+            'permissionKey': key,
+            'module': (pm['module'] ?? '').toString(),
+            'action': (pm['action'] ?? '').toString(),
+            'description': (pm['description'] ?? '').toString(),
+            'isAllowed': pm['isAllowed'] == true,
+          });
+        }
+      }
+      out.add({
+        'roleName': name,
+        'isRoot': map['isRoot'] == true,
+        'permissions': permissions,
+      });
+    }
+    return out;
+  }
+
   String _broadcastError(DioException e, String fallback) {
     if (e.response?.statusCode == 404) {
       return 'Broadcast is not available on this server yet.';

@@ -99,19 +99,19 @@ class _PropertyCardsView extends StatelessWidget {
                     )
                   : LayoutBuilder(
                       builder: (context, constraints) {
-                        final crossAxisCount = constraints.maxWidth < 520
-                            ? 1
-                            : constraints.maxWidth < 820
-                                ? 2
-                                : constraints.maxWidth < 1100
-                                    ? 3
-                                    : 4;
+                        final phoneGrid = constraints.maxWidth < 700;
+                        final crossAxisCount = constraints.maxWidth < 820
+                            ? 2
+                            : constraints.maxWidth < 1100
+                                ? 3
+                                : 4;
+                        final gap = phoneGrid ? 10.0 : 16.0;
                         final cardWidth =
-                            (constraints.maxWidth - 16 * (crossAxisCount - 1)) /
+                            (constraints.maxWidth - gap * (crossAxisCount - 1)) /
                                 crossAxisCount;
                         return Wrap(
-                          spacing: 16,
-                          runSpacing: 16,
+                          spacing: gap,
+                          runSpacing: gap,
                           children: items
                               .map(
                                 (prop) => _DocumentPropertyCard(
@@ -224,6 +224,19 @@ class _DocumentsPagination extends StatelessWidget {
   }
 }
 
+String _kept(String? value) {
+  final text = (value ?? '').trim();
+  final key = text.toLowerCase();
+  if (text.isEmpty ||
+      key == 'n/a' ||
+      key == 'null' ||
+      key == '-' ||
+      key == '—') {
+    return '';
+  }
+  return text;
+}
+
 class _DocumentPropertyCard extends StatelessWidget {
   const _DocumentPropertyCard({
     required this.prop,
@@ -239,10 +252,8 @@ class _DocumentPropertyCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tenantName =
-        (prop.primaryTenantName != null && prop.primaryTenantName!.isNotEmpty)
-            ? prop.primaryTenantName!
-            :  AppStrings.notAvailable;
+    final tenantName = _kept(prop.primaryTenantName);
+    final landlordName = _kept(prop.landlordName);
     final imageUrl = (prop.imageUrl ?? '').trim().isNotEmpty
         ? prop.imageUrl!.trim()
         : (prop.images.isNotEmpty ? prop.images.first : '');
@@ -317,23 +328,37 @@ class _DocumentPropertyCard extends StatelessWidget {
                           ],
                         ),
                         const SizedBox(height: 4),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _personLabel(
-                                icon: Icons.person_rounded,
-                                text: AppStrings.landlordLabel(prop.landlordName),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: _personLabel(
-                                icon: Icons.groups_outlined,
-                                text: AppStrings.tenantLabel(tenantName),
-                              ),
-                            ),
-                          ],
-                        ),
+                        if (landlordName.isNotEmpty || tenantName.isNotEmpty)
+                          Row(
+                            children: [
+                              if (landlordName.isNotEmpty)
+                                Expanded(
+                                  child: _personLabel(
+                                    icon: Icons.person_outline,
+                                    label: 'L',
+                                    value: landlordName,
+                                  ),
+                                ),
+                              if (landlordName.isNotEmpty &&
+                                  tenantName.isNotEmpty)
+                                Container(
+                                  width: 1,
+                                  height: 16,
+                                  margin: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                  ),
+                                  color: const Color(0xFFD5E0EA),
+                                ),
+                              if (tenantName.isNotEmpty)
+                                Expanded(
+                                  child: _personLabel(
+                                    icon: Icons.groups_outlined,
+                                    label: 'T',
+                                    value: tenantName,
+                                  ),
+                                ),
+                            ],
+                          ),
                       ],
                     ),
                   ),
@@ -361,21 +386,38 @@ class _DocumentPropertyCard extends StatelessWidget {
     );
   }
 
-  Widget _personLabel({required IconData icon, required String text}) {
+  Widget _personLabel({
+    required IconData icon,
+    required String label,
+    required String value,
+  }) {
     return Row(
       children: [
-        Icon(icon, color: AppTheme.textSecondary, size: 12),
+        Icon(icon, color: const Color(0xFF1F6FE5), size: 14),
         const SizedBox(width: 4),
         Expanded(
-          child: Text(
-            text,
+          child: Text.rich(
+            TextSpan(
+              text: '$label: ',
+              style: const TextStyle(
+                color: Color(0xFF5A6A85),
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+              ),
+              children: [
+                TextSpan(
+                  text: value,
+                  style: const TextStyle(
+                    color: Color(0xFF1A2744),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: AppTheme.caption.copyWith(
-              color: AppTheme.textSecondary,
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-            ),
+            softWrap: false,
           ),
         ),
       ],

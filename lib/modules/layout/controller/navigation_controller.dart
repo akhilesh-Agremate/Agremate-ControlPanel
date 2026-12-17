@@ -3,6 +3,7 @@ import 'package:agremate_admin/modules/property/controller/property_controller.d
 import 'package:agremate_admin/modules/property/model/property_model.dart';
 import 'package:agremate_admin/modules/services/controller/services_controller.dart';
 import 'package:agremate_admin/core/utils/app_logger.dart';
+import 'package:agremate_admin/core/utils/identity_ids.dart';
 import 'package:agremate_admin/core/utils/browser_url.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:agremate_admin/core/widgets/app_toast.dart';
@@ -176,7 +177,7 @@ class NavigationController extends GetxController {
         final landlordPropertyIds = <String>{};
         for (final l in pc.landlords) {
           if (!l.name.toLowerCase().contains(q)) continue;
-          if (l.id.isNotEmpty) landlordIds.add(l.id.toLowerCase());
+          landlordIds.addAll(IdentityIds.collect([l.id, l.userId]));
           for (final lp in l.properties) {
             if (lp.id.isNotEmpty) landlordPropertyIds.add(lp.id);
           }
@@ -185,7 +186,7 @@ class NavigationController extends GetxController {
         final tenantPropertyIds = <String>{};
         for (final t in pc.tenants) {
           if (!t.name.toLowerCase().contains(q)) continue;
-          if (t.id.isNotEmpty) tenantIds.add(t.id.toLowerCase());
+          tenantIds.addAll(IdentityIds.collect([t.id, t.userId]));
           if (t.propertyId.isNotEmpty) tenantPropertyIds.add(t.propertyId);
         }
 
@@ -209,7 +210,7 @@ class NavigationController extends GetxController {
               location.toLowerCase().contains(q) ||
               p.city.toLowerCase().contains(q) ||
               landlordName.contains(q) ||
-              landlordIds.contains(p.landlordId.toLowerCase()) ||
+              IdentityIds.anyMatch(p.landlordIdentityIds, landlordIds) ||
               landlordPropertyIds.contains(p.id) ||
               tenantName.contains(q) ||
               tenantLinked ||
@@ -368,8 +369,10 @@ class NavigationController extends GetxController {
         currentIndex.value = 1;
         final matches = pc.properties
             .where(
-              (p) =>
-                  p.landlordName.toLowerCase() == result.title.toLowerCase(),
+              (p) => IdentityIds.anyMatch(
+                [result.id],
+                p.landlordIdentityIds,
+              ),
             )
             .toList();
 
@@ -384,9 +387,7 @@ class NavigationController extends GetxController {
         currentIndex.value = 1;
         final matches = pc.properties
             .where(
-              (p) =>
-                  p.primaryTenantName?.toLowerCase() ==
-                  result.title.toLowerCase(),
+              (p) => IdentityIds.anyMatch([result.id], p.tenantIds),
             )
             .toList();
 

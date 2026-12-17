@@ -295,8 +295,6 @@ class ServicesView extends StatelessWidget {
         final bool canChangeStatus = Get.isRegistered<AuthController>()
             ? !Get.find<AuthController>().isRestrictedRole
             : false;
-        final isDone = req.status == 'completed';
-
         return Container(
           margin: const EdgeInsets.only(bottom: 14),
           child: Material(
@@ -323,7 +321,7 @@ class ServicesView extends StatelessWidget {
                   child: LayoutBuilder(builder: (context, c) {
                     if (c.maxWidth < 760) {
                       return _compactRequestBody(
-                          req, dateFmt, isDone, canChangeStatus);
+                          req, dateFmt, canChangeStatus);
                     }
                     return Row(
                       children: [
@@ -441,13 +439,13 @@ class ServicesView extends StatelessWidget {
                                   dateFmt.format(req.createdDate!.toLocal()),
                                 ),
                               ],
-                              const SizedBox(height: 10),
-                              _dateRow(
-                                'Completed',
-                                (isDone && req.completedDate != null)
-                                    ? dateFmt.format(req.completedDate!)
-                                    : '—',
-                              ),
+                              if (req.completedDate != null) ...[
+                                const SizedBox(height: 10),
+                                _dateRow(
+                                  'Completed',
+                                  dateFmt.format(req.completedDate!),
+                                ),
+                              ],
                             ],
                           ),
                         ),
@@ -463,7 +461,7 @@ class ServicesView extends StatelessWidget {
   }
 
         Widget _compactRequestBody(
-        dynamic req, DateFormat dateFmt, bool isDone, bool canChangeStatus) {
+        dynamic req, DateFormat dateFmt, bool canChangeStatus) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -547,13 +545,13 @@ class ServicesView extends StatelessWidget {
             const SizedBox(height: 8),
             _dateRow('Created', dateFmt.format(req.createdDate!.toLocal())),
           ],
-          const SizedBox(height: 8),
-          _dateRow(
-            'Completed',
-            (isDone && req.completedDate != null)
-                ? dateFmt.format(req.completedDate!)
-                : '—',
-          ),
+          if (req.completedDate != null) ...[
+            const SizedBox(height: 8),
+            _dateRow(
+              'Completed',
+              dateFmt.format(req.completedDate!),
+            ),
+          ],
         ],
       );
     }

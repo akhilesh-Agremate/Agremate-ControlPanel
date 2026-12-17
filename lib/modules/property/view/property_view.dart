@@ -1,10 +1,12 @@
 import 'package:agremate_admin/modules/property/model/property_model.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:agremate_admin/core/theme/theme.dart';
 import 'package:agremate_admin/modules/auth/controller/auth_controller.dart';
 import 'package:agremate_admin/modules/property/controller/property_controller.dart';
+import 'package:agremate_admin/modules/property/repository/property_repository.dart';
 import 'package:agremate_admin/core/widgets/kpi_card.dart';
 import 'package:agremate_admin/core/widgets/status_badge.dart';
 import 'package:agremate_admin/core/widgets/web_network_image.dart';
@@ -27,14 +29,9 @@ class PropertyView extends StatelessWidget {
       final auth =
       Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
       final canAddProperty =
-          auth == null || auth.isLandlord || !auth.isRestrictedRole;
+          auth == null || auth.canCreateProperties;
 
       final isAddOpen = pc.isAddOpen.value && canAddProperty;
-      final isDetailOpen = pc.selectedProperty.value != null;
-      final isLoading = pc.isLoading.value;
-      final page = pc.currentPage.value;
-      final totalFiltered = pc.filteredProperties.length;
-      final pageItems = pc.currentPageProperties;
 
       if (isAddOpen) {
         if (pc.addType.value == PropertyAddType.pg) {
@@ -46,6 +43,7 @@ class PropertyView extends StatelessWidget {
           );
         }
         return AddPropertyPanel(
+          key: const ValueKey('create-individual-property'),
           onBack: () => pc.isAddOpen.value = false,
           onSubmit: (data) => pc.createProperty(data),
           amenityOptions: pc.amenities.toList(),
@@ -54,6 +52,12 @@ class PropertyView extends StatelessWidget {
           featuresLoading: pc.isFeaturesLoading.value,
         );
       }
+
+      final isDetailOpen = pc.selectedProperty.value != null;
+      final isLoading = pc.isLoading.value;
+      final page = pc.currentPage.value;
+      final totalFiltered = pc.filteredProperties.length;
+      final pageItems = pc.currentPageProperties;
 
       final k = pc.kpiStats.value;
       List<double>? spark(List<double> v) => v.isEmpty ? null : v;
@@ -69,10 +73,10 @@ class PropertyView extends StatelessWidget {
         }
         if (prop.isPg) {
           final page = PgPropertyDetailView(property: prop);
-          if (!prop.isDeleted) return page;
+          if (!prop.isDeleted && !prop.isArchived) return page;
           return GreyScale(child: page);
         }
-        if (!prop.isDeleted) {
+        if (!prop.isDeleted && !prop.isArchived) {
           return PropertyDetailPanel(property: prop);
         }
         return GreyScale(child: PropertyDetailPanel(property: prop));
@@ -135,7 +139,12 @@ class PropertyView extends StatelessWidget {
         color: const Color(0xFFF8FAFD),
         child: SingleChildScrollView(
           controller: pc.scrollController,
-          padding: EdgeInsets.all(mobile ? 14 : 28),
+          padding: EdgeInsets.fromLTRB(
+            mobile ? 14 : 16,
+            mobile ? 14 : 28,
+            mobile ? 14 : 16,
+            mobile ? 14 : 28,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -220,6 +229,7 @@ class PropertyView extends StatelessWidget {
                                   style: AppTheme.caption.copyWith(
                                     color: const Color(0xFF2F6BFF),
                                     fontWeight: FontWeight.w700,
+                                    fontSize: 13,
                                   ),
                   ),
                 ),
@@ -246,7 +256,10 @@ class PropertyView extends StatelessWidget {
                                 }
                               },
                               icon: const Icon(Icons.add, size: 18),
-                              label: const Text('Add Property'),
+                              label: const Text(
+                                'Add Property',
+                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                              ),
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: const Color(0xFF2F6BFF),
                                 foregroundColor: Colors.white,
@@ -280,6 +293,7 @@ class PropertyView extends StatelessWidget {
                               style: AppTheme.caption.copyWith(
                                 color: const Color(0xFF2F6BFF),
                                 fontWeight: FontWeight.w700,
+                                fontSize: 13,
                               ),
                             ),
                           ),
@@ -302,7 +316,10 @@ class PropertyView extends StatelessWidget {
                                 }
                               },
                   icon: const Icon(Icons.add, size: 18),
-                  label: const Text('Add Property'),
+                  label: const Text(
+                    'Add Property',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                  ),
                   style: ElevatedButton.styleFrom(
                                 backgroundColor: const Color(0xFF2F6BFF),
                                 foregroundColor: Colors.white,
@@ -324,7 +341,14 @@ class PropertyView extends StatelessWidget {
                 ? Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _CreatedDateFilter(pc: pc),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          _SortFilter(pc: pc),
+                          _CreatedDateFilter(pc: pc),
+                        ],
+                      ),
                       const SizedBox(height: 10),
                       _StatusFilterBar(pc: pc),
                     ],
@@ -334,17 +358,17 @@ class PropertyView extends StatelessWidget {
                     children: [
                       Expanded(child: _StatusFilterBar(pc: pc)),
                       const SizedBox(width: 12),
+                      _SortFilter(pc: pc),
+                      const SizedBox(width: 8),
                       _CreatedDateFilter(pc: pc),
                     ],
                   ),
             const SizedBox(height: 16),
             LayoutBuilder(
               builder: (context, constraints) {
-                  const cardGap = 16.0;
-                  int crossAxisCount = 4;
-                  if (constraints.maxWidth < 850) {
-                    crossAxisCount = 2;
-                  }
+                  final bool phoneGrid = constraints.maxWidth < 700;
+                  final cardGap = phoneGrid ? 10.0 : 12.0;
+                  final int crossAxisCount = constraints.maxWidth < 1100 ? 2 : 4;
                 final cardWidth =
                       (constraints.maxWidth - cardGap * (crossAxisCount - 1)) /
                     crossAxisCount;
@@ -442,6 +466,19 @@ class _EmptyState extends StatelessWidget {
   }
 }
 
+String _kept(String? value) {
+  final text = (value ?? '').trim();
+  final key = text.toLowerCase();
+  if (text.isEmpty ||
+      key == 'n/a' ||
+      key == 'null' ||
+      key == '-' ||
+      key == '—') {
+    return '';
+  }
+  return text;
+}
+
 class _PropertyCard extends StatelessWidget {
   final PropertyModel prop;
   final PropertyController pc;
@@ -454,206 +491,358 @@ class _PropertyCard extends StatelessWidget {
     this.isSelected = false,
   });
 
-  static const double _cardHeight = 280;
-
   @override
   Widget build(BuildContext context) {
-    final isMobile = MediaQuery.sizeOf(context).width < 600;
-    final cardHeight = isMobile ? width : _cardHeight;
-    final tenantName =
-    (prop.primaryTenantName != null && prop.primaryTenantName!.isNotEmpty)
-        ? prop.primaryTenantName!
-        : 'N/A';
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final isMobile = screenWidth < 600;
+    final phone = screenWidth < 700;
+    final compact = width < 360;
+    final tenantName = _kept(prop.primaryTenantName);
+    final landlordName = _kept(prop.landlordName);
     final hasImage = prop.imageUrl != null && prop.imageUrl!.trim().isNotEmpty;
     final priceLabel = (prop.isPg && prop.pgRentRangeLabel != null)
         ? prop.pgRentRangeLabel!
-        : '₹ ${NumberFormat.decimalPattern('en_IN').format(prop.rentAmount)}/ Month';
-
-    final statusBadge = StatusBadge.forProperty(prop.status);
+        : '₹ ${NumberFormat.decimalPattern('en_IN').format(prop.rentAmount)} / Month';
+    final imageHeight = isMobile ? width * 0.62 : 168.0;
+    const ink = Color(0xFF1A2744);
+    const blue = Color(0xFF1F6FE5);
 
     return SizedBox(
-        width: width,
-        child: Container(
-          decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(isMobile ? 18 : 24),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFF2563EB).withValues(alpha: 0.12),
-              blurRadius: isMobile ? 16 : 28,
-              offset: Offset(0, isMobile ? 6 : 12),
-              ),
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.06),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
-              ),
-            ],
+      width: width,
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(22),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF1F6FE5).withValues(alpha: 0.08),
+              blurRadius: 18,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Material(
+          color: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(22),
+            side: isSelected
+                ? const BorderSide(color: AppTheme.accentGreen, width: 2)
+                : const BorderSide(color: Color(0xFFE6EEF6)),
           ),
-          child: Material(
-            color: Colors.white,
-            clipBehavior: Clip.antiAlias,
-            shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(isMobile ? 18 : 24),
-              side: isSelected
-                  ? const BorderSide(color: AppTheme.accentGreen, width: 2)
-                  : const BorderSide(color: Color(0xFFD6E8FA), width: 1.5),
+          child: Theme(
+            data: Theme.of(context).copyWith(
+              hoverColor: Colors.transparent,
+              splashColor: Colors.transparent,
+              highlightColor: Colors.transparent,
+              focusColor: Colors.transparent,
             ),
             child: InkWell(
+            hoverColor: Colors.transparent,
+            splashColor: Colors.transparent,
+            highlightColor: Colors.transparent,
+            focusColor: Colors.transparent,
+            overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+            splashFactory: NoSplash.splashFactory,
             onTap: () => pc.openPropertyDetails(prop),
-              child: SizedBox(
-              height: cardHeight,
-            width: double.infinity,
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: hasImage
-                      ? _greyPhoto(
-                          WebNetworkImage(
-                            key: ValueKey('${prop.id}-${prop.imageUrl}'),
-                            url: prop.imageUrl!,
-                            fit: BoxFit.cover,
-                            grey: prop.isDeleted,
-                            errorWidget: (_) => _placeholder(),
-                          ),
-                        )
-                      : _greyPhoto(_placeholder()),
-                ),
-                Container(
+                SizedBox(
+                  height: imageHeight,
                   width: double.infinity,
-                  color: AppTheme.bgCard,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      hasImage
+                          ? _greyPhoto(
+                              WebNetworkImage(
+                                key: ValueKey(
+                                  '${prop.id}-${prop.imageUrl}-${prop.isHotDeal}-${prop.deleteConfirmationPending}',
+                                ),
+                                url: prop.imageUrl!,
+                                fit: BoxFit.cover,
+                                grey: prop.isDeleted || prop.isArchived,
+                                viewIdSuffix: prop.id,
+                                overlayText: kIsWeb ? priceLabel : null,
+                                overlayCompact: phone,
+                                overlayHotDeal: kIsWeb && prop.isHotDeal,
+                                overlayPendingConfirmation:
+                                    kIsWeb && prop.deleteConfirmationPending,
+                                errorWidget: (_) => _placeholder(),
+                              ),
+                            )
+                          : _greyPhoto(_placeholder()),
+                      if (prop.deleteConfirmationPending &&
+                          (!kIsWeb || !hasImage))
+                        Positioned(
+                          top: phone ? 8 : 10,
+                          left: phone ? 8 : 10,
+                          child: StatusBadge.pendingConfirmation(),
+                        ),
+                      if (prop.isHotDeal && (!kIsWeb || !hasImage))
+                        Positioned(
+                          top: phone ? 8 : 10,
+                          right: phone ? 8 : 10,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFF1F0),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.local_fire_department,
+                                  size: 14,
+                                  color: Color(0xFFE53935),
+                                ),
+                                SizedBox(width: 4),
+                                Text(
+                                  'Hot Deal',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFFE53935),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      if (!kIsWeb || !hasImage)
+                        Positioned(
+                          left: phone ? 8 : 12,
+                          right: phone ? 8 : null,
+                          bottom: phone ? 8 : 12,
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Container(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: phone ? 8 : 12,
+                                vertical: phone ? 5 : 7,
+                              ),
+                              decoration: BoxDecoration(
+                                color: blue,
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Text(
+                                priceLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                Padding(
                   padding: EdgeInsets.fromLTRB(
-                    isMobile ? 10 : 14,
-                    isMobile ? 8 : 10,
-                    isMobile ? 10 : 14,
-                    isMobile ? 8 : 12,
+                    phone ? 10 : (compact ? 12 : 14),
+                    phone ? 10 : 12,
+                    phone ? 10 : (compact ? 12 : 14),
+                    phone ? 10 : 12,
                   ),
                   child: Column(
-                    mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
                         children: [
                           Expanded(
                             child: Text(
-                              priceLabel,
+                              prop.name,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: AppTheme.accentBlue,
-                                fontSize: isMobile ? 11 : 13,
-                                fontWeight: FontWeight.w700,
+                                color: ink,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
                               ),
                             ),
                           ),
                           const SizedBox(width: 8),
-                          prop.isDeleted
-                              ? (isMobile
-                                  ? _compactStatus(StatusBadge.deleted())
-                                  : StatusBadge.deleted())
-                              : prop.isPg
-                                  ? Text(
-                                      'PG',
-                                      style: TextStyle(
-                                        color: AppTheme.accentBlue,
-                                        fontSize: isMobile ? 11 : 13,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    )
-                                  : (isMobile
-                                      ? _compactStatus(statusBadge)
-                                      : statusBadge),
+                          prop.isArchived && !prop.isDeleted
+                              ? StatusBadge.archived()
+                              : prop.isDeleted
+                                  ? StatusBadge.deleted()
+                                  : StatusBadge.forProperty(prop.status),
                         ],
                       ),
-                      SizedBox(height: isMobile ? 4 : 6),
-                      Text(
-                        prop.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTheme.heading3.copyWith(
-                          fontSize: isMobile ? 14 : 16,
-                        ),
-                      ),
-                      SizedBox(height: isMobile ? 2 : 4),
+                      const SizedBox(height: 8),
                       Row(
                         children: [
-                          Icon(
-                            Icons.location_on_rounded,
-                            color: AppTheme.accentBlue,
-                            size: isMobile ? 12 : 14,
-                          ),
-                          const SizedBox(width: 3),
+                          const Icon(Icons.location_on, color: blue, size: 16),
+                          const SizedBox(width: 4),
                           Expanded(
                             child: Text(
                               prop.address.address,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: AppTheme.bodyText.copyWith(
-                                fontSize: isMobile ? 10.5 : 12,
+                              style: TextStyle(
+                                color: const Color(0xFF3D4F66),
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
                               ),
                             ),
                           ),
                         ],
                       ),
-                      SizedBox(height: isMobile ? 3 : 6),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _personLabel(
-                              icon: Icons.person_rounded,
-                              text: 'Landlord: ${prop.landlordName}',
-                              isMobile: isMobile,
-                            ),
-                          ),
-                          if (!prop.isPg) ...[
-                            SizedBox(width: isMobile ? 4 : 8),
-                            Expanded(
-                              child: _personLabel(
-                                icon: Icons.groups_outlined,
-                                text: 'Tenant: $tenantName',
-                                isMobile: isMobile,
+                      if (landlordName.isNotEmpty ||
+                          (!prop.isPg && tenantName.isNotEmpty)) ...[
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            if (landlordName.isNotEmpty)
+                              Expanded(
+                                child: _personLabel(
+                                  icon: Icons.person_outline,
+                                  label: 'L',
+                                  value: landlordName,
+                                  isMobile: isMobile,
+                                ),
                               ),
-                            ),
+                            if (!prop.isPg &&
+                                landlordName.isNotEmpty &&
+                                tenantName.isNotEmpty)
+                              Container(
+                                width: 1,
+                                height: 16,
+                                margin:
+                                    const EdgeInsets.symmetric(horizontal: 8),
+                                color: const Color(0xFFD5E0EA),
+                              ),
+                            if (!prop.isPg && tenantName.isNotEmpty)
+                              Expanded(
+                                child: _personLabel(
+                                  icon: Icons.groups_outlined,
+                                  label: 'T',
+                                  value: tenantName,
+                                  isMobile: isMobile,
+                                ),
+                              ),
                           ],
-                        ],
-                      ),
-                      if (prop.createdAt != null) ...[
-                        SizedBox(height: isMobile ? 3 : 4),
-                        Text(
-                          'Created: ${DateFormat('d MMM yyyy').format(prop.createdAt!.toLocal())}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTheme.caption.copyWith(
-                            fontSize: isMobile ? 10 : 11,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.textSecondary,
-                          ),
                         ),
                       ],
+                      const SizedBox(height: 10),
+                      if (phone)
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _createdLabel(ink, compact, scale: false),
+                            if (prop.requestCount > 0) ...[
+                              const SizedBox(height: 8),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: _requestChip(context, compact),
+                              ),
+                            ],
+                          ],
+                        )
+                      else
+                        Row(
+                          children: [
+                            Expanded(child: _createdLabel(ink, compact, scale: true)),
+                            if (prop.requestCount > 0) ...[
+                              const SizedBox(width: 8),
+                              _requestChip(context, compact),
+                            ],
+                          ],
+                        ),
                     ],
                   ),
                 ),
               ],
             ),
           ),
+          ),
         ),
       ),
-        ),
     );
   }
 
-  Widget _compactStatus(StatusBadge badge) {
-    return StatusBadge(
-      label: badge.label,
-      color: badge.color,
-      backgroundColor: badge.backgroundColor,
-      textColor: badge.textColor,
-      borderColor: badge.borderColor,
-      fontSize: 8,
+  Widget _createdLabel(Color ink, bool compact, {required bool scale}) {
+    final text = Text(
+      prop.createdAt == null
+          ? 'Created: —'
+          : 'Created: ${DateFormat('d MMM yyyy').format(prop.createdAt!.toLocal())}',
+      maxLines: 1,
+      overflow: scale ? TextOverflow.visible : TextOverflow.ellipsis,
+      softWrap: false,
+      style: TextStyle(
+        color: ink,
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+      ),
+    );
+    if (scale) {
+      return FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.calendar_today_outlined, color: Color(0xFF1F6FE5), size: 14),
+            const SizedBox(width: 5),
+            text,
+          ],
+        ),
+      );
+    }
+    return Row(
+      children: [
+        const Icon(Icons.calendar_today_outlined, color: Color(0xFF1F6FE5), size: 14),
+        const SizedBox(width: 5),
+        Expanded(child: text),
+      ],
+    );
+  }
+
+  Widget _requestChip(BuildContext context, bool compact) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _openRequests(context),
+      child: Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 8 : 10,
+          vertical: 6,
+        ),
+        decoration: BoxDecoration(
+          color: const Color(0xFFE8F3FC),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.groups_outlined, color: Color(0xFF1F6FE5), size: 15),
+            const SizedBox(width: 4),
+            Text(
+              '${prop.requestCount} ${prop.requestCount == 1 ? 'Request' : 'Requests'}',
+              style: const TextStyle(
+                color: Color(0xFF1F6FE5),
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const Icon(Icons.chevron_right, color: Color(0xFF1F6FE5), size: 16),
+          ],
+        ),
+      ),
     );
   }
 
   Widget _greyPhoto(Widget child) {
-    if (!prop.isDeleted) return child;
+    if (!prop.isDeleted && !prop.isArchived) return child;
     return GreyScale(child: child);
   }
 
@@ -667,21 +856,50 @@ class _PropertyCard extends StatelessWidget {
     );
   }
 
-  Widget _personLabel({required IconData icon, required String text, bool isMobile = false}) {
+  void _openRequests(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      builder: (_) => _PropertyRequestsDialog(
+        propertyId: prop.id,
+        propertyName: prop.name,
+      ),
+    );
+  }
+
+  Widget _personLabel({
+    required IconData icon,
+    required String label,
+    required String value,
+    bool isMobile = false,
+  }) {
+    const size = 13.0;
     return Row(
       children: [
-        Icon(icon, color: AppTheme.textSecondary, size: isMobile ? 11 : 14),
-        const SizedBox(width: 3),
+        Icon(icon, color: const Color(0xFF1F6FE5), size: isMobile ? 14 : 16),
+        const SizedBox(width: 4),
         Expanded(
-          child: Text(
-            text,
+          child: Text.rich(
+            TextSpan(
+              text: '$label: ',
+              style: TextStyle(
+                color: const Color(0xFF5A6A85),
+                fontSize: size,
+                fontWeight: FontWeight.w500,
+              ),
+              children: [
+                TextSpan(
+                  text: value,
+                  style: TextStyle(
+                    color: const Color(0xFF1A2744),
+                    fontSize: size,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: AppTheme.caption.copyWith(
-              color: AppTheme.textSecondary,
-              fontSize: isMobile ? 10 : 12,
-              fontWeight: FontWeight.w600,
-            ),
+            softWrap: false,
           ),
         ),
       ],
@@ -714,7 +932,7 @@ class _Pagination extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Text(
               '…',
-              style: TextStyle(color: AppTheme.textMuted, fontSize: 14),
+              style: TextStyle(color: AppTheme.textMuted, fontSize: 13),
             ),
           ),
         );
@@ -774,6 +992,76 @@ class _Pagination extends StatelessWidget {
         ],
       );
     });
+  }
+}
+
+class _SortFilter extends StatelessWidget {
+  final PropertyController pc;
+  const _SortFilter({required this.pc});
+
+  String _label(PropertySort sort) {
+    if (sort == PropertySort.nameAsc) return 'A to Z';
+    if (sort == PropertySort.nameDesc) return 'Z to A';
+    return 'Latest';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Obx(() {
+      final sort = pc.propertySort.value;
+      return PopupMenuButton<PropertySort>(
+        onSelected: pc.setPropertySort,
+        offset: const Offset(0, 36),
+        color: Colors.white,
+        surfaceTintColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        itemBuilder: (context) => [
+          _item(PropertySort.latest, sort),
+          _item(PropertySort.nameAsc, sort),
+          _item(PropertySort.nameDesc, sort),
+        ],
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: AppTheme.brandWhite,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: AppTheme.border),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.sort, size: 14, color: AppTheme.brandSteelBlue),
+              const SizedBox(width: 6),
+              Text(
+                _label(sort),
+                style: const TextStyle(
+                  color: AppTheme.textSecondary,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
+              ),
+              const Icon(Icons.keyboard_arrow_down, size: 16, color: AppTheme.textSecondary),
+            ],
+          ),
+        ),
+      );
+    });
+  }
+
+  PopupMenuItem<PropertySort> _item(PropertySort value, PropertySort selected) {
+    final on = value == selected;
+    return PopupMenuItem<PropertySort>(
+      value: value,
+      height: 36,
+      child: Text(
+        _label(value),
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: on ? FontWeight.w700 : FontWeight.w500,
+          color: on ? AppTheme.brandSteelBlue : AppTheme.textPrimary,
+        ),
+      ),
+    );
   }
 }
 
@@ -1213,7 +1501,7 @@ class _StatusFilterBar extends StatelessWidget {
                 style: TextStyle(
                   color: selected ? AppTheme.brandPaleSky : AppTheme.landlordText,
                   fontWeight: FontWeight.w700,
-                  fontSize: 12,
+                  fontSize: 13,
                 ),
               ),
             ],
@@ -1329,10 +1617,293 @@ class _CategoryFilterSelector extends StatelessWidget {
                         ? const Color(0xFF2F6BFF)
                         : const Color(0xFF475569),
                     fontWeight: FontWeight.w700,
-                    fontSize: 11,
+                    fontSize: 13,
                   ),
                 ),
               ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PropertyRequestsDialog extends StatefulWidget {
+  final String propertyId;
+  final String propertyName;
+  const _PropertyRequestsDialog({
+    required this.propertyId,
+    required this.propertyName,
+  });
+
+  @override
+  State<_PropertyRequestsDialog> createState() => _PropertyRequestsDialogState();
+}
+
+class _PropertyRequestsDialogState extends State<_PropertyRequestsDialog> {
+  bool _loading = true;
+  List<Map<String, dynamic>> _items = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final items = await PropertyRepository().getPropertyRequests(widget.propertyId);
+      if (!mounted) return;
+      setState(() {
+        _items = items;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+    }
+  }
+
+  String _text(Map<String, dynamic> item, String key) {
+    final value = item[key]?.toString().trim() ?? '';
+    if (value.isEmpty || value.toLowerCase() == 'null') return '—';
+    return value;
+  }
+
+  String _date(Map<String, dynamic> item) {
+    final parsed = DateTime.tryParse(item['createdOn']?.toString() ?? '');
+    if (parsed == null) return '—';
+    return DateFormat('d MMM yyyy').format(parsed.toLocal());
+  }
+
+  String _statusText(Map<String, dynamic> item) {
+    for (final key in ['status', 'requestStatus', 'tenantRequestStatus']) {
+      final value = item[key]?.toString().trim() ?? '';
+      final lower = value.toLowerCase();
+      if (value.isEmpty || lower == 'null' || value == '-' || value == '—') {
+        continue;
+      }
+      return value;
+    }
+    return '';
+  }
+
+  Widget _statusBadge(String raw) {
+    final key = raw.toLowerCase().replaceAll(RegExp(r'[\s_-]'), '');
+    Color color = AppTheme.badgeRequested;
+    Color background = AppTheme.badgeRequestedBg;
+    Color text = AppTheme.badgeRequestedText;
+    if (key.contains('accept') || key.contains('approv')) {
+      color = AppTheme.badgeRented;
+      background = AppTheme.badgeRentedBg;
+      text = AppTheme.badgeRented;
+    } else if (key.contains('reject') ||
+        key.contains('declin') ||
+        key.contains('cancel')) {
+      color = AppTheme.brandRed;
+      background = AppTheme.brandRedLight;
+      text = AppTheme.brandRed;
+    } else if (key.contains('request') || key.contains('pend')) {
+      color = AppTheme.badgeRequested;
+      background = AppTheme.badgeRequestedBg;
+      text = AppTheme.badgeRequestedText;
+    }
+    return StatusBadge(
+      label: raw,
+      color: color,
+      backgroundColor: background,
+      textColor: text,
+    );
+  }
+
+  Widget _line(IconData icon, String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        children: [
+          Icon(icon, size: 16, color: const Color(0xFF1F6FE5)),
+          const SizedBox(width: 8),
+          Text(
+            '$label  ',
+            style: const TextStyle(
+              color: Color(0xFF5A6A85),
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Color(0xFF1A2744),
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final countLabel = _loading
+        ? ''
+        : '${_items.length} ${_items.length == 1 ? 'Request' : 'Requests'}';
+    return Dialog(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440, maxHeight: 520),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 16, 14, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      widget.propertyName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFF1A2744),
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  Material(
+                    color: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      side: const BorderSide(color: Color(0xFFE6EEF6)),
+                    ),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      hoverColor: Colors.transparent,
+                      splashColor: Colors.transparent,
+                      highlightColor: Colors.transparent,
+                      overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+                      onTap: () => Navigator.pop(context),
+                      child: const SizedBox(
+                        width: 32,
+                        height: 32,
+                        child: Icon(Icons.close, size: 18, color: Color(0xFF5A6A85)),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                countLabel.isEmpty ? 'Requests' : countLabel,
+                style: const TextStyle(
+                  color: Color(0xFF1F6FE5),
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 14),
+              if (_loading)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 36),
+                  child: Center(
+                    child: SizedBox(
+                      width: 28,
+                      height: 28,
+                      child: CircularProgressIndicator(strokeWidth: 2.4),
+                    ),
+                  ),
+                )
+              else if (_items.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 36),
+                  child: Center(
+                    child: Text(
+                      'No requests yet',
+                      style: TextStyle(
+                        color: Color(0xFF5A6A85),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                )
+              else
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: _items.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 10),
+                    itemBuilder: (_, index) {
+                      final item = _items[index];
+                      final name = _text(item, 'requesterName');
+                      final email = _text(item, 'email');
+                      final status = _statusText(item);
+                      final letter = name == '—' ? '?' : name.trim()[0].toUpperCase();
+                      return Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: const Color(0xFFE6EEF6)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  width: 32,
+                                  height: 32,
+                                  alignment: Alignment.center,
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xFFE8F3FC),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: Text(
+                                    letter,
+                                    style: const TextStyle(
+                                      color: Color(0xFF1F6FE5),
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Color(0xFF1A2744),
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                                if (status.isNotEmpty) _statusBadge(status),
+                              ],
+                            ),
+                            _line(Icons.phone_outlined, 'Phone', _text(item, 'phoneNumber')),
+                            if (email != '—') _line(Icons.mail_outline, 'Email', email),
+                            _line(Icons.calendar_today_outlined, 'Date', _date(item)),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
             ],
           ),
         ),

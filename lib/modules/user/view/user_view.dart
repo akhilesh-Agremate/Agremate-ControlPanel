@@ -7,9 +7,11 @@ import 'package:agremate_admin/modules/property/controller/property_controller.d
 import 'package:agremate_admin/modules/property/model/landlord_model.dart';
 import 'package:agremate_admin/modules/layout/controller/navigation_controller.dart';
 import 'package:agremate_admin/modules/tenant/model/tenant_model.dart';
+import '../../../core/utils/identity_ids.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/user_avatar.dart';
+import '../../../core/widgets/web_network_image.dart';
 
 class UserView extends StatefulWidget {
   const UserView({super.key});
@@ -18,6 +20,8 @@ class UserView extends StatefulWidget {
   State<UserView> createState() => _UserViewState();
 }
 
+enum _UserListSort { latest, nameAsc, nameDesc }
+
 class _UserViewState extends State<UserView> {
   final _landlordSearch = TextEditingController();
   final _tenantSearch = TextEditingController();
@@ -25,10 +29,18 @@ class _UserViewState extends State<UserView> {
   static const _pageSize = 50;
   int _landlordPage = 1;
   int _tenantPage = 1;
+  _UserListSort? _landlordSort;
+  _UserListSort? _tenantSort;
+  DateTime? _landlordFrom;
+  DateTime? _landlordTo;
+  DateTime? _tenantFrom;
+  DateTime? _tenantTo;
 
   @override
   void initState() {
     super.initState();
+    _landlordSort = _UserListSort.latest;
+    _tenantSort = _UserListSort.latest;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       Get.find<PropertyController>().loadUsersIfNeeded();
     });
@@ -55,19 +67,51 @@ class _UserViewState extends State<UserView> {
         );
       }
 
+      final landlordSort = _landlordSort ?? _UserListSort.latest;
+      final tenantSort = _tenantSort ?? _UserListSort.latest;
       final lq = _landlordSearch.text.trim().toLowerCase();
       final tq = _tenantSearch.text.trim().toLowerCase();
       final visibleLandlords = _landlordsForLogin(pc);
       final visibleTenants = _tenantsForLogin(pc, visibleLandlords);
       final landlords = visibleLandlords
-          .where((l) => lq.isEmpty || l.name.toLowerCase().contains(lq))
+          .where((l) =>
+              _matchesUserSearch(
+                lq,
+                name: l.name,
+                phone: l.phone,
+                email: l.email,
+                ids: [l.id, l.userId, l.panNumber ?? ''],
+                extra: l.properties.map((p) => p.id),
+              ) &&
+              _inJoinedRange(_asDate(l.joinedDate), _landlordFrom, _landlordTo))
           .toList();
+      _sortUsers(
+        landlords,
+        landlordSort,
+        (l) => _asDateTime(l.joinedDate),
+        (l) => l.name,
+      );
       final tenants = visibleTenants
           .where((t) =>
-      tq.isEmpty ||
-          t.name.toLowerCase().contains(tq) ||
-          (t.property?.name.toLowerCase().contains(tq) ?? false))
+              _matchesUserSearch(
+                tq,
+                name: t.name,
+                phone: t.phone,
+                email: t.email,
+                ids: [t.id, t.userId, t.panNumber ?? ''],
+                extra: [
+                  ...t.properties.map((p) => p.name),
+                  ...t.properties.map((p) => p.id),
+                ],
+              ) &&
+              _inJoinedRange(_asDate(t.joinedDate), _tenantFrom, _tenantTo))
           .toList();
+      _sortUsers(
+        tenants,
+        tenantSort,
+        (t) => _asDateTime(t.joinedDate),
+        (t) => t.name,
+      );
 
       final lPages =
       landlords.isEmpty ? 1 : (landlords.length / _pageSize).ceil();
@@ -102,6 +146,20 @@ class _UserViewState extends State<UserView> {
                       searchHint: 'Search landlords...',
                       searchController: _landlordSearch,
                       onSearch: (_) => setState(() => _landlordPage = 1),
+                      tools: _listTools(
+                        sort: landlordSort,
+                        from: _landlordFrom,
+                        to: _landlordTo,
+                        onSort: (sort) => setState(() {
+                          _landlordSort = sort;
+                          _landlordPage = 1;
+                        }),
+                        onDates: (from, to) => setState(() {
+                          _landlordFrom = from;
+                          _landlordTo = to;
+                          _landlordPage = 1;
+                        }),
+                      ),
                       emptyText: 'No landlords to display.',
                       isEmpty: landlords.isEmpty,
                       loading: pc.isLandlordsLoading.value,
@@ -122,6 +180,7 @@ class _UserViewState extends State<UserView> {
                                   name: landlord.name,
                                   subtitle:
                                   '${landlord.totalProperties} ${landlord.totalProperties == 1 ? 'property' : 'properties'}',
+                                  joinedDate: _joinedDateLabel(landlord.joinedDate),
                                   color: AppTheme.landlordFill,
                                   imageUrl: landlord.profilePictureUrl,
                                   onTap: () => _showLandlordDetailDialog(
@@ -156,6 +215,20 @@ class _UserViewState extends State<UserView> {
                       searchHint: 'Search tenants...',
                       searchController: _tenantSearch,
                       onSearch: (_) => setState(() => _tenantPage = 1),
+                      tools: _listTools(
+                        sort: tenantSort,
+                        from: _tenantFrom,
+                        to: _tenantTo,
+                        onSort: (sort) => setState(() {
+                          _tenantSort = sort;
+                          _tenantPage = 1;
+                        }),
+                        onDates: (from, to) => setState(() {
+                          _tenantFrom = from;
+                          _tenantTo = to;
+                          _tenantPage = 1;
+                        }),
+                      ),
                       emptyText: 'No tenants to display.',
                       isEmpty: tenants.isEmpty,
                       loading: pc.isTenantsLoading.value,
@@ -174,9 +247,9 @@ class _UserViewState extends State<UserView> {
                                 final tenant = pagedTenants[index];
                                 return _UserTile(
                                   name: tenant.name,
-                                  subtitle: tenant.property != null
-                                      ? tenant.property!.name
-                                      : 'No property',
+                                  subtitle:
+                                  '${tenant.propertyCount} ${tenant.propertyCount == 1 ? 'property' : 'properties'}',
+                                  joinedDate: _apiDateLabel(tenant.joinedDate),
                                   color: AppTheme.tenantFill,
                                   imageUrl: tenant.profilePictureUrl,
                                   onTap: () =>
@@ -211,31 +284,291 @@ class _UserViewState extends State<UserView> {
   Widget _pane({required bool stacked, required Widget child}) =>
       stacked ? child : Expanded(child: child);
 
+  DateTime? _asDateTime(dynamic value) {
+    if (value is DateTime) return value.toLocal();
+    return DateTime.tryParse((value ?? '').toString().trim())?.toLocal();
+  }
+
+  DateTime? _asDate(dynamic value) {
+    final parsed = _asDateTime(value);
+    if (parsed == null) return null;
+    return DateTime(parsed.year, parsed.month, parsed.day);
+  }
+
+  bool _matchesUserSearch(
+    String query, {
+    required String name,
+    String phone = '',
+    String email = '',
+    Iterable<String> ids = const [],
+    Iterable<String> extra = const [],
+  }) {
+    if (query.isEmpty) return true;
+    final texts = <String>[
+      name,
+      email,
+      phone,
+      ...ids,
+      ...extra,
+    ];
+    if (texts.any((t) => t.toLowerCase().contains(query))) return true;
+    final qDigits = query.replaceAll(RegExp(r'\D'), '');
+    if (qDigits.isEmpty) return false;
+    final digitFields = <String>[
+      phone,
+      ...ids,
+      ...extra,
+    ];
+    return digitFields.any((t) {
+      final digits = t.replaceAll(RegExp(r'\D'), '');
+      return digits.isNotEmpty && digits.contains(qDigits);
+    });
+  }
+
+  bool _inJoinedRange(DateTime? date, DateTime? from, DateTime? to) {
+    if (from == null && to == null) return true;
+    if (date == null) return false;
+    if (from != null && date.isBefore(_asDate(from)!)) return false;
+    if (to != null && date.isAfter(_asDate(to)!)) return false;
+    return true;
+  }
+
+  void _sortUsers<T>(
+    List<T> list,
+    _UserListSort sort,
+    DateTime? Function(T) dateOf,
+    String Function(T) nameOf,
+  ) {
+    list.sort((a, b) {
+      if (sort == _UserListSort.nameAsc) {
+        return nameOf(a).toLowerCase().compareTo(nameOf(b).toLowerCase());
+      }
+      if (sort == _UserListSort.nameDesc) {
+        return nameOf(b).toLowerCase().compareTo(nameOf(a).toLowerCase());
+      }
+      final da = dateOf(a);
+      final db = dateOf(b);
+      if (da == null && db == null) {
+        return nameOf(a).toLowerCase().compareTo(nameOf(b).toLowerCase());
+      }
+      if (da == null) return 1;
+      if (db == null) return -1;
+      final byDate = db.compareTo(da);
+      if (byDate != 0) return byDate;
+      return nameOf(a).toLowerCase().compareTo(nameOf(b).toLowerCase());
+    });
+  }
+
+  String _sortLabel(_UserListSort sort) {
+    if (sort == _UserListSort.nameAsc) return 'A to Z';
+    if (sort == _UserListSort.nameDesc) return 'Z to A';
+    return 'Latest';
+  }
+
+  String _dateFilterLabel(DateTime from, DateTime to) {
+    final fmt = DateFormat('d MMM yyyy');
+    if (from == to) return fmt.format(from);
+    return '${fmt.format(from)} – ${fmt.format(to)}';
+  }
+
+  Future<void> _pickDates(
+    DateTime? from,
+    DateTime? to,
+    void Function(DateTime?, DateTime?) onDates,
+  ) async {
+    final picked = await showDialog<DateTimeRange>(
+      context: context,
+      builder: (_) => _JoinedDateDialog(from: from, to: to),
+    );
+    if (picked == null) return;
+    onDates(_asDate(picked.start), _asDate(picked.end));
+  }
+
+  Widget _listTools({
+    required _UserListSort sort,
+    required DateTime? from,
+    required DateTime? to,
+    required ValueChanged<_UserListSort> onSort,
+    required void Function(DateTime?, DateTime?) onDates,
+  }) {
+    final active = from != null && to != null;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        PopupMenuButton<_UserListSort>(
+          onSelected: onSort,
+          offset: const Offset(0, 36),
+          color: Colors.white,
+          surfaceTintColor: Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          itemBuilder: (context) => [
+            _sortItem(_UserListSort.latest, sort),
+            _sortItem(_UserListSort.nameAsc, sort),
+            _sortItem(_UserListSort.nameDesc, sort),
+          ],
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: AppTheme.brandWhite,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: AppTheme.border),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.sort, size: 14, color: AppTheme.brandSteelBlue),
+                const SizedBox(width: 6),
+                Text(
+                  _sortLabel(sort),
+                  style: const TextStyle(
+                    color: AppTheme.textSecondary,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13,
+                  ),
+                ),
+                const Icon(
+                  Icons.keyboard_arrow_down,
+                  size: 16,
+                  color: AppTheme.textSecondary,
+                ),
+              ],
+            ),
+          ),
+        ),
+        Material(
+          color: active ? AppTheme.brandSteelBlue : AppTheme.brandWhite,
+          borderRadius: BorderRadius.circular(20),
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: active ? AppTheme.brandSteelBlue : AppTheme.border,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                InkWell(
+                  borderRadius: BorderRadius.circular(20),
+                  onTap: () => _pickDates(from, to, onDates),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 6, 10, 6),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.calendar_today_outlined,
+                          size: 14,
+                          color: active
+                              ? Colors.white
+                              : AppTheme.brandSteelBlue,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          active ? _dateFilterLabel(from, to) : 'Joined Date',
+                          style: TextStyle(
+                            color: active
+                                ? AppTheme.brandWhite
+                                : AppTheme.textSecondary,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (active)
+                  InkWell(
+                    borderRadius: BorderRadius.circular(20),
+                    onTap: () => onDates(null, null),
+                    child: const Padding(
+                      padding: EdgeInsets.fromLTRB(0, 6, 10, 6),
+                      child: Icon(Icons.close, size: 16, color: Colors.white),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  PopupMenuItem<_UserListSort> _sortItem(
+    _UserListSort value,
+    _UserListSort selected,
+  ) {
+    final on = value == selected;
+    return PopupMenuItem<_UserListSort>(
+      value: value,
+      height: 36,
+      child: Text(
+        _sortLabel(value),
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: on ? FontWeight.w700 : FontWeight.w500,
+          color: on ? AppTheme.brandSteelBlue : AppTheme.textPrimary,
+        ),
+      ),
+    );
+  }
+
+  String _joinedDateLabel(DateTime? date) {
+    if (date == null) return '';
+    return DateFormat('dd MMM yyyy').format(date.toLocal());
+  }
+
+  String _shown(String? value) {
+    final text = (value ?? '').trim();
+    final key = text.toLowerCase();
+    if (text.isEmpty ||
+        key == 'n/a' ||
+        key == 'null' ||
+        key == '-' ||
+        key == '—') {
+      return '';
+    }
+    return text;
+  }
+
+  String _apiDateLabel(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty || trimmed.toLowerCase() == 'null' || trimmed == '-') {
+      return '';
+    }
+    final parsed = DateTime.tryParse(trimmed);
+    if (parsed == null) return trimmed;
+    return DateFormat('dd MMM yyyy').format(parsed.toLocal());
+  }
+
   List<LandlordModel> _landlordsForLogin(PropertyController pc) {
     final auth = Get.isRegistered<AuthController>()
         ? Get.find<AuthController>()
         : null;
     if (auth == null || !auth.isLandlord) return pc.landlords.toList();
 
-    final ids = auth.identityIds.map((e) => e.toLowerCase()).toSet();
-    final name = auth.userName.value.trim().toLowerCase();
+    final ids = auth.identityIds;
     final email = auth.userEmail.value.trim().toLowerCase();
     final phone = _digits(auth.userPhone.value.isNotEmpty
         ? auth.userPhone.value
         : auth.phoneNumber.value);
-    final propertyIds =
-    pc.properties.map((p) => p.landlordId.toLowerCase()).toSet();
-    final propertyNames =
-    pc.properties.map((p) => p.landlordName.trim().toLowerCase()).toSet();
+    final propertyLandlordIds = <String>{};
+    for (final p in pc.properties) {
+      propertyLandlordIds.addAll(p.landlordIdentityIds);
+    }
 
     final mine = pc.landlords.where((l) {
-      final id = l.id.toLowerCase();
-      return ids.contains(id) ||
-          propertyIds.contains(id) ||
-          (name.isNotEmpty && l.name.trim().toLowerCase() == name) ||
-          (email.isNotEmpty && l.email.trim().toLowerCase() == email) ||
-          _samePhone(l.phone, phone) ||
-          propertyNames.contains(l.name.trim().toLowerCase());
+      if (IdentityIds.anyMatch(ids, [l.id, l.userId])) return true;
+      if (IdentityIds.anyMatch([l.id, l.userId], propertyLandlordIds)) {
+        return true;
+      }
+      if (email.isNotEmpty && l.email.trim().toLowerCase() == email) {
+        return true;
+      }
+      if (_samePhone(l.phone, phone)) return true;
+      return false;
     }).toList();
     return mine;
   }
@@ -249,26 +582,29 @@ class _UserViewState extends State<UserView> {
         : null;
     if (auth == null || !auth.isLandlord) return pc.tenants.toList();
 
-    final propertyIds = pc.properties.map((p) => p.id.toLowerCase()).toSet();
-    final propertyNames =
-    pc.properties.map((p) => p.name.trim().toLowerCase()).toSet();
+    final propertyIds = IdentityIds.collect(pc.properties.map((p) => p.id));
+    final tenantIdsOnProperties = <String>{};
+    for (final p in pc.properties) {
+      tenantIdsOnProperties.addAll(IdentityIds.collect(p.tenantIds));
+    }
     for (final landlord in landlords) {
       for (final property in landlord.properties) {
-        if (property.id.isNotEmpty) {
-          propertyIds.add(property.id.toLowerCase());
-        }
-        if (property.name.trim().isNotEmpty) {
-          propertyNames.add(property.name.trim().toLowerCase());
+        if (IdentityIds.isPresent(property.id)) {
+          propertyIds.add(IdentityIds.norm(property.id));
         }
       }
     }
     return pc.tenants.where((t) {
-      final id = t.propertyId.toLowerCase();
-      final name = t.propertyName.trim().toLowerCase();
-      return (id.isNotEmpty && propertyIds.contains(id)) ||
-          (name.isNotEmpty &&
-              name != 'no property assigned' &&
-              propertyNames.contains(name));
+      if (IdentityIds.anyMatch([t.id, t.userId], tenantIdsOnProperties)) {
+        return true;
+      }
+      final linked = t.properties.isNotEmpty
+          ? t.properties
+          : (t.property == null ? <TenantPropertyModel>[] : [t.property!]);
+      for (final property in linked) {
+        if (IdentityIds.anyMatch([property.id], propertyIds)) return true;
+      }
+      return false;
     }).toList();
   }
 
@@ -285,11 +621,7 @@ class _UserViewState extends State<UserView> {
     final pc = Get.find<PropertyController>();
     final nav = Get.find<NavigationController>();
     final fullProperty = pc.properties.firstWhereOrNull(
-          (p) =>
-      (propertyId != null && propertyId.isNotEmpty && p.id == propertyId) ||
-          (propertyName != null &&
-              propertyName.isNotEmpty &&
-              p.name.toLowerCase() == propertyName.toLowerCase()),
+          (p) => IdentityIds.same(p.id, propertyId),
     );
     if (fullProperty == null) {
       AppToast.warning('Full property details not found');
@@ -303,13 +635,22 @@ class _UserViewState extends State<UserView> {
 
   void _showLandlordDetailDialog(BuildContext context, LandlordModel landlord) {
     final pc = Get.find<PropertyController>();
-    final linked = pc.properties
-        .where(
-          (p) =>
-      (landlord.id.isNotEmpty && p.landlordId == landlord.id) ||
-          p.landlordName.toLowerCase() == landlord.name.toLowerCase(),
-    )
-        .toList();
+    final apiProperties = <LandlordPropertyModel>[];
+    for (final property in landlord.properties) {
+      final name = property.name.trim();
+      if (name.isEmpty && property.id.trim().isEmpty) continue;
+      apiProperties.add(property);
+    }
+    final linked = apiProperties.isNotEmpty
+        ? <dynamic>[]
+        : pc.properties
+            .where(
+              (p) => IdentityIds.anyMatch(
+                [landlord.id, landlord.userId],
+                p.landlordIdentityIds,
+              ),
+            )
+            .toList();
 
     showDialog(
       context: context,
@@ -363,20 +704,24 @@ class _UserViewState extends State<UserView> {
                   ],
                 ),
                 const SizedBox(height: 16),
-                _infoCard(
-                  children: [
-                    _iconInfoRow(
-                      Icons.phone_rounded,
-                      landlord.phone.isNotEmpty ? landlord.phone : 'N/A',
-                    ),
-                    const SizedBox(height: 10),
-                    _iconInfoRow(
-                      Icons.mail_outline_rounded,
-                      landlord.email.isNotEmpty ? landlord.email : 'N/A',
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
+                if (_shown(landlord.phone).isNotEmpty ||
+                    _shown(landlord.email).isNotEmpty) ...[
+                  _infoCard(
+                    children: [
+                      if (_shown(landlord.phone).isNotEmpty)
+                        _iconInfoRow(Icons.phone_rounded, _shown(landlord.phone)),
+                      if (_shown(landlord.phone).isNotEmpty &&
+                          _shown(landlord.email).isNotEmpty)
+                        const SizedBox(height: 10),
+                      if (_shown(landlord.email).isNotEmpty)
+                        _iconInfoRow(
+                          Icons.mail_outline_rounded,
+                          _shown(landlord.email),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 Row(
                   children: [
                     Expanded(
@@ -399,7 +744,7 @@ class _UserViewState extends State<UserView> {
                 const SizedBox(height: 20),
                 _sectionLabel('Linked properties'),
                 const SizedBox(height: 10),
-                if (linked.isEmpty)
+                if (apiProperties.isEmpty && linked.isEmpty)
                   _infoCard(
                     children: const [
                       Text(
@@ -408,19 +753,105 @@ class _UserViewState extends State<UserView> {
                       ),
                     ],
                   )
+                else if (apiProperties.isNotEmpty)
+                  ...apiProperties.map((prop) {
+                    final propertyName = prop.name.trim();
+                    final tenants = prop.tenants ?? const <LandlordPropertyTenant>[];
+                    final tenant = tenants.isEmpty ? null : tenants.first;
+                    final tenantPhone = (tenant?.phone ?? '').trim();
+                    final phoneKey = tenantPhone.toLowerCase();
+                    final showPhone = tenantPhone.isNotEmpty &&
+                        phoneKey != 'n/a' &&
+                        phoneKey != 'null' &&
+                        phoneKey != '-';
+                    final startDate = DateTime.tryParse(tenant?.tenancyStartDate ?? '');
+                    final startLabel = startDate != null
+                        ? DateFormat('dd MMM yyyy').format(startDate.toLocal())
+                        : '';
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(16),
+                          onTap: () =>
+                              _openLinkedProperty(ctx, prop.id, propertyName),
+                          child: _infoCard(
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(
+                                    Icons.home_rounded,
+                                    size: 18,
+                                    color: AppTheme.landlordFill,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      propertyName.isNotEmpty
+                                          ? propertyName
+                                          : prop.address,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        color: AppTheme.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (prop.address.isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  prop.address,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    color: AppTheme.textSecondary,
+                                  ),
+                                ),
+                              ],
+                              if (tenant != null) ...[
+                                const SizedBox(height: 12),
+                                _inlineRow(
+                                  ctx,
+                                  [
+                                    _inlineInfo(Icons.person_rounded, tenant.name),
+                                    if (showPhone)
+                                      _inlineInfo(Icons.phone_rounded, tenantPhone),
+                                    if (startLabel.isNotEmpty)
+                                      _inlineInfo(Icons.event_rounded, startLabel),
+                                  ],
+                                  [3, 5, 5],
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  })
                 else
                   ...linked.map((prop) {
                     final tenantName = (prop.primaryTenantName ?? '').trim();
-                    final hasTenant = tenantName.isNotEmpty;
+                    final nameKey = tenantName.toLowerCase();
+                    final hasTenant = tenantName.isNotEmpty &&
+                        nameKey != 'n/a' &&
+                        nameKey != 'null' &&
+                        nameKey != '-';
                     final matchingTenant = pc.tenants.firstWhereOrNull(
-                          (t) =>
-                      t.name.toLowerCase() == tenantName.toLowerCase() ||
-                          (t.property?.name.toLowerCase() ==
-                              prop.name.toLowerCase()),
-                    );
+                            (t) => IdentityIds.anyMatch(
+                              [t.id, t.userId],
+                              prop.tenantIds,
+                            ) ||
+                            IdentityIds.same(t.propertyId, prop.id),
+                          );
                     final tenantPhone =
-                    (prop.primaryTenantPhone ?? matchingTenant?.phone ?? '')
-                        .trim();
+                        (prop.primaryTenantPhone ?? matchingTenant?.phone ?? '')
+                            .trim();
+                    final phoneKey = tenantPhone.toLowerCase();
+                    final showPhone = tenantPhone.isNotEmpty &&
+                        phoneKey != 'n/a' &&
+                        phoneKey != 'null' &&
+                        phoneKey != '-';
                     final startDate = prop.tenancyStartDate ??
                         DateTime.tryParse(
                           matchingTenant?.tenancyStartDate ?? '',
@@ -465,7 +896,7 @@ class _UserViewState extends State<UserView> {
                                   [
                                     _inlineInfo(
                                         Icons.person_rounded, tenantName),
-                                    if (tenantPhone.isNotEmpty)
+                                    if (showPhone)
                                       _inlineInfo(
                                           Icons.phone_rounded, tenantPhone),
                                     if (startLabel.isNotEmpty)
@@ -513,26 +944,13 @@ class _UserViewState extends State<UserView> {
   }
 
   void _showTenantDetailDialog(BuildContext context, TenantModel tenant) {
-    final pc = Get.find<PropertyController>();
-    final startDate = DateTime.tryParse(tenant.tenancyStartDate);
-    final startLabel = startDate != null
-        ? DateFormat('dd MMM yyyy').format(startDate)
-        : (tenant.tenancyStartDate.isNotEmpty ? tenant.tenancyStartDate : '');
-    final linkedProp = pc.properties.firstWhereOrNull(
-          (p) =>
-      (tenant.propertyId.isNotEmpty && p.id == tenant.propertyId) ||
-          (tenant.property != null &&
-              tenant.property!.name.isNotEmpty &&
-              p.name.toLowerCase() == tenant.property!.name.toLowerCase()),
-    );
-    final landlordName = (linkedProp?.landlordName ?? '').trim();
-    final matchingLandlord = pc.landlords.firstWhereOrNull(
-          (l) =>
-      landlordName.isNotEmpty &&
-          l.name.toLowerCase() == landlordName.toLowerCase(),
-    );
-    final landlordPhone =
-    (linkedProp?.landlordPhone ?? matchingLandlord?.phone ?? '').trim();
+    final properties = tenant.properties;
+    var contactDate = _apiDateLabel(tenant.tenancyStartDate);
+    if (contactDate.isEmpty && properties.length == 1) {
+      contactDate = _apiDateLabel(properties.first.joinedDate);
+    }
+    final countLabel =
+        '${properties.length} ${properties.length == 1 ? 'Property' : 'Properties'}';
 
     showDialog(
       context: context,
@@ -544,7 +962,7 @@ class _UserViewState extends State<UserView> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            maxWidth: 480,
+            maxWidth: 680,
             maxHeight: MediaQuery.of(context).size.height * 0.85,
           ),
           child: SingleChildScrollView(
@@ -589,91 +1007,318 @@ class _UserViewState extends State<UserView> {
                   ],
                 ),
                 const SizedBox(height: 16),
-                _infoCard(
-                  children: [
-                    _inlineRow(
-                      ctx,
-                      [
-                        _inlineInfo(Icons.phone_rounded,
-                            tenant.phone.isNotEmpty ? tenant.phone : 'N/A'),
-                        _inlineInfo(Icons.mail_outline_rounded,
-                            tenant.email.isNotEmpty ? tenant.email : 'N/A'),
-                      ],
-                      [4, 5],
-                    ),
-                    if (startLabel.isNotEmpty) ...[
-                      const SizedBox(height: 10),
-                      _iconInfoRow(Icons.event_rounded, startLabel),
-                    ],
-                  ],
-                ),
-                if (landlordName.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  _sectionLabel('Landlord'),
-                  const SizedBox(height: 10),
+                if (_shown(tenant.phone).isNotEmpty ||
+                    _shown(tenant.email).isNotEmpty ||
+                    contactDate.isNotEmpty)
                   _infoCard(
                     children: [
-                      _inlineRow(
-                        ctx,
-                        [
-                          _inlineInfo(Icons.person_rounded, landlordName),
-                          if (landlordPhone.isNotEmpty)
-                            _inlineInfo(Icons.phone_rounded, landlordPhone),
-                        ],
-                        [3, 4],
-                      ),
-                    ],
-                  ),
-                ],
-                const SizedBox(height: 16),
-                _sectionLabel('Rented property'),
-                const SizedBox(height: 10),
-                tenant.property == null
-                    ? _infoCard(
-                  children: const [
-                    Text(
-                      'No property registered for this tenant.',
-                      style: TextStyle(color: AppTheme.textMuted),
-                    ),
-                  ],
-                )
-                    : Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(16),
-                    onTap: () => _openLinkedProperty(
-                      ctx,
-                      tenant.property!.id,
-                      tenant.property!.name,
-                    ),
-                    child: _infoCard(
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.home_rounded,
-                              size: 18,
-                              color: AppTheme.tenantFill,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                tenant.property!.name,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  color: AppTheme.textPrimary,
-                                ),
+                      if (_shown(tenant.phone).isNotEmpty ||
+                          _shown(tenant.email).isNotEmpty)
+                        _inlineRow(
+                          ctx,
+                          [
+                            if (_shown(tenant.phone).isNotEmpty)
+                              _inlineInfo(
+                                Icons.phone_rounded,
+                                _shown(tenant.phone),
                               ),
-                            ),
+                            if (_shown(tenant.email).isNotEmpty)
+                              _inlineInfo(
+                                Icons.mail_outline_rounded,
+                                _shown(tenant.email),
+                              ),
+                          ],
+                          [
+                            if (_shown(tenant.phone).isNotEmpty) 4,
+                            if (_shown(tenant.email).isNotEmpty) 5,
                           ],
                         ),
-                      ],
+                      if ((_shown(tenant.phone).isNotEmpty ||
+                              _shown(tenant.email).isNotEmpty) &&
+                          contactDate.isNotEmpty)
+                        const SizedBox(height: 10),
+                      if (contactDate.isNotEmpty)
+                        _iconInfoRow(Icons.event_rounded, contactDate),
+                    ],
+                  ),
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.home_rounded,
+                      size: 20,
+                      color: AppTheme.brandSteelBlue,
+                    ),
+                    const SizedBox(width: 8),
+                    const Text(
+                      'Rented Properties',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppTheme.brandPaleSky.withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        countLabel,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.landlordText,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (properties.isEmpty)
+                  _infoCard(
+                    children: const [
+                      Text(
+                        'No property registered for this tenant.',
+                        style: TextStyle(color: AppTheme.textMuted),
+                      ),
+                    ],
+                  )
+                else
+                  ...properties.map(
+                    (property) => Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _rentedPropertyCard(
+                        ctx,
+                        property,
+                        property.imageUrl,
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _rentedPropertyCard(
+    BuildContext ctx,
+    TenantPropertyModel property,
+    String imageUrl,
+  ) {
+    final joined = _apiDateLabel(property.joinedDate);
+    final address = property.address.trim();
+    final landlord = property.landlordName.trim();
+    final landlordKey = landlord.toLowerCase();
+    final showLandlord = landlord.isNotEmpty &&
+        landlordKey != 'n/a' &&
+        landlordKey != 'null' &&
+        landlordKey != '-';
+    final narrow = Responsive.isMobile(ctx);
+
+    final photo = ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: SizedBox(
+        width: 72,
+        height: 56,
+        child: imageUrl.isEmpty
+            ? const ColoredBox(
+                color: AppTheme.brandPaleSky,
+                child: Icon(
+                  Icons.home_rounded,
+                  color: AppTheme.brandSteelBlue,
+                  size: 22,
+                ),
+              )
+            : WebNetworkImage(
+                url: imageUrl,
+                fit: BoxFit.cover,
+                viewIdSuffix: property.id,
+                errorWidget: (_) => const ColoredBox(
+                  color: AppTheme.brandPaleSky,
+                  child: Icon(
+                    Icons.home_rounded,
+                    color: AppTheme.brandSteelBlue,
+                    size: 22,
+                  ),
+                ),
+              ),
+      ),
+    );
+
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          property.name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+            color: AppTheme.textPrimary,
+          ),
+        ),
+        if (address.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              const Icon(
+                Icons.location_on_outlined,
+                size: 14,
+                color: AppTheme.brandSteelBlue,
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  address,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+        if (showLandlord) ...[
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              const Icon(
+                Icons.person_outline_rounded,
+                size: 14,
+                color: AppTheme.brandSteelBlue,
+              ),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      const TextSpan(
+                        text: 'L: ',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: AppTheme.textMuted,
+                        ),
+                      ),
+                      TextSpan(
+                        text: landlord,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+
+    final joinedBox = joined.isEmpty
+        ? const SizedBox.shrink()
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: AppTheme.brandPaleSky.withValues(alpha: 0.7),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(
+                  Icons.calendar_today_outlined,
+                  size: 15,
+                  color: AppTheme.brandSteelBlue,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Joined On',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      color: AppTheme.textMuted,
+                    ),
+                  ),
+                  Text(
+                    joined,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          );
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => _openLinkedProperty(ctx, property.id, property.name),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: AppTheme.bgCard,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppTheme.border),
+          ),
+          child: narrow
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        photo,
+                        const SizedBox(width: 12),
+                        Expanded(child: details),
+                      ],
+                    ),
+                    if (joined.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      joinedBox,
+                    ],
+                  ],
+                )
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    photo,
+                    const SizedBox(width: 12),
+                    Expanded(child: details),
+                    if (joined.isNotEmpty) ...[
+                      const SizedBox(width: 12),
+                      joinedBox,
+                    ],
+                  ],
+                ),
         ),
       ),
     );
@@ -785,6 +1430,7 @@ class _UserListCard extends StatelessWidget {
     required this.searchHint,
     required this.searchController,
     required this.onSearch,
+    this.tools,
     required this.emptyText,
     required this.isEmpty,
     this.loading = false,
@@ -799,6 +1445,7 @@ class _UserListCard extends StatelessWidget {
   final String searchHint;
   final TextEditingController searchController;
   final ValueChanged<String> onSearch;
+  final Widget? tools;
   final String emptyText;
   final bool isEmpty;
   final bool loading;
@@ -906,6 +1553,10 @@ class _UserListCard extends StatelessWidget {
               ),
             ),
           ),
+          if (tools != null) ...[
+            const SizedBox(height: 12),
+            tools!,
+          ],
           const SizedBox(height: 16),
           if (isEmpty && loading)
             const Padding(
@@ -954,6 +1605,7 @@ class _UserTile extends StatelessWidget {
     required this.color,
     required this.onTap,
     this.imageUrl,
+    this.joinedDate = '',
   });
 
   final String name;
@@ -961,6 +1613,7 @@ class _UserTile extends StatelessWidget {
   final Color color;
   final VoidCallback onTap;
   final String? imageUrl;
+  final String joinedDate;
 
   @override
   Widget build(BuildContext context) {
@@ -1005,7 +1658,7 @@ class _UserTile extends StatelessWidget {
                         const Icon(Icons.home_outlined,
                             size: 14, color: Color(0xFF64748B)),
                         const SizedBox(width: 5),
-                        Expanded(
+                        Flexible(
                           child: Text(
                             subtitle,
                             maxLines: 1,
@@ -1015,6 +1668,22 @@ class _UserTile extends StatelessWidget {
                             ),
                           ),
                         ),
+                        if (joinedDate.isNotEmpty) ...[
+                          const SizedBox(width: 10),
+                          const Icon(Icons.calendar_today_outlined,
+                              size: 12, color: Color(0xFF64748B)),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              joinedDate,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTheme.caption.copyWith(
+                                color: const Color(0xFF64748B),
+                              ),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ],
@@ -1086,6 +1755,329 @@ class _PaginationBar extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _JoinedDateDialog extends StatefulWidget {
+  final DateTime? from;
+  final DateTime? to;
+  const _JoinedDateDialog({this.from, this.to});
+
+  @override
+  State<_JoinedDateDialog> createState() => _JoinedDateDialogState();
+}
+
+class _JoinedDateDialogState extends State<_JoinedDateDialog> {
+  static const _week = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+  late DateTime _month;
+  DateTime? _start;
+  DateTime? _end;
+
+  @override
+  void initState() {
+    super.initState();
+    _start = _day(widget.from);
+    _end = _day(widget.to);
+    final base = _start ?? DateTime.now();
+    _month = DateTime(base.year, base.month);
+  }
+
+  DateTime? _day(DateTime? value) {
+    if (value == null) return null;
+    return DateTime(value.year, value.month, value.day);
+  }
+
+  void _onDay(DateTime day) {
+    final picked = DateTime(day.year, day.month, day.day);
+    setState(() {
+      if (_start == null || _end != null) {
+        _start = picked;
+        _end = null;
+        return;
+      }
+      if (picked.isBefore(_start!)) {
+        _end = _start;
+        _start = picked;
+      } else {
+        _end = picked;
+      }
+    });
+  }
+
+  void _preset(DateTime start, DateTime end) {
+    setState(() {
+      _start = DateTime(start.year, start.month, start.day);
+      _end = DateTime(end.year, end.month, end.day);
+      _month = DateTime(_end!.year, _end!.month);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fmt = DateFormat('d MMM yyyy');
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final first = DateTime(_month.year, _month.month, 1);
+    final lead = first.weekday % 7;
+    final count = DateTime(_month.year, _month.month + 1, 0).day;
+
+    return Dialog(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.white,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 380),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.calendar_today_outlined,
+                    size: 18,
+                    color: AppTheme.brandSteelBlue,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text('Joined Date', style: AppTheme.heading3),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close, size: 18),
+                    color: AppTheme.textMuted,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ],
+              ),
+              Text(
+                'Tap a start date, then an end date. Tap the same day twice for one date.',
+                style: AppTheme.caption.copyWith(color: AppTheme.textSecondary),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(child: _dateBox('Start', _start, fmt)),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 8),
+                    child: Icon(
+                      Icons.arrow_forward,
+                      size: 16,
+                      color: AppTheme.textMuted,
+                    ),
+                  ),
+                  Expanded(child: _dateBox('End', _end, fmt)),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _chip('Today', () => _preset(today, today)),
+                  _chip(
+                    'Last 7 days',
+                    () => _preset(
+                      today.subtract(const Duration(days: 6)),
+                      today,
+                    ),
+                  ),
+                  _chip(
+                    'This month',
+                    () => _preset(DateTime(today.year, today.month, 1), today),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  IconButton(
+                    onPressed: () => setState(() {
+                      _month = DateTime(_month.year, _month.month - 1);
+                    }),
+                    icon: const Icon(Icons.chevron_left),
+                    color: AppTheme.textPrimary,
+                  ),
+                  Expanded(
+                    child: Text(
+                      DateFormat('MMMM yyyy').format(_month),
+                      textAlign: TextAlign.center,
+                      style: AppTheme.bodyText.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => setState(() {
+                      _month = DateTime(_month.year, _month.month + 1);
+                    }),
+                    icon: const Icon(Icons.chevron_right),
+                    color: AppTheme.textPrimary,
+                  ),
+                ],
+              ),
+              Row(
+                children: [
+                  for (final day in _week)
+                    Expanded(
+                      child: Text(
+                        day,
+                        textAlign: TextAlign.center,
+                        style: AppTheme.caption.copyWith(
+                          color: AppTheme.textMuted,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: lead + count,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 7,
+                  mainAxisSpacing: 4,
+                  crossAxisSpacing: 4,
+                ),
+                itemBuilder: (context, index) {
+                  if (index < lead) return const SizedBox.shrink();
+                  final day = DateTime(
+                    _month.year,
+                    _month.month,
+                    index - lead + 1,
+                  );
+                  final isStart = _start != null && day == _start;
+                  final isEnd = _end != null && day == _end;
+                  final inRange = _start != null &&
+                      _end != null &&
+                      !day.isBefore(_start!) &&
+                      !day.isAfter(_end!);
+                  final edge = isStart || isEnd;
+                  return InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: () => _onDay(day),
+                    child: Container(
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: edge
+                            ? AppTheme.brandSteelBlue
+                            : inRange
+                                ? AppTheme.brandPaleSky
+                            : null,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Text(
+                        '${day.day}',
+                        style: TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 13,
+                          fontWeight: edge ? FontWeight.w700 : FontWeight.w500,
+                          color: edge ? Colors.white : AppTheme.textPrimary,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: Text(
+                      'Cancel',
+                      style: AppTheme.bodyText.copyWith(
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  ElevatedButton(
+                    onPressed: _start == null
+                        ? null
+                        : () => Navigator.pop(
+                              context,
+                              DateTimeRange(
+                                start: _start!,
+                                end: _end ?? _start!,
+                              ),
+                            ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.brandSteelBlue,
+                      foregroundColor: Colors.white,
+                      disabledBackgroundColor: AppTheme.borderLight,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 22,
+                        vertical: 12,
+                      ),
+                    ),
+                    child: const Text('Apply'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _dateBox(String label, DateTime? value, DateFormat fmt) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppTheme.bgCard,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: AppTheme.caption.copyWith(color: AppTheme.textMuted),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value == null ? 'Select' : fmt.format(value),
+            style: AppTheme.bodyText.copyWith(
+              fontWeight: FontWeight.w700,
+              color: value == null ? AppTheme.textMuted : AppTheme.textPrimary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _chip(String label, VoidCallback onTap) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: AppTheme.brandPaleSky.withValues(alpha: 0.55),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Text(
+          label,
+          style: AppTheme.caption.copyWith(
+            color: AppTheme.brandSteelBlue,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
       ),
     );
   }

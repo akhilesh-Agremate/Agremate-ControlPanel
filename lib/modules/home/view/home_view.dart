@@ -5,8 +5,6 @@ import 'package:agremate_admin/modules/home/controller/home_controller.dart';
 import 'package:agremate_admin/modules/home/view/components/subscription_detail_panel.dart';
 import 'package:agremate_admin/modules/home/view/components/rent_collection_detail_view.dart';
 import 'package:agremate_admin/modules/home/view/components/pending_payment_detail_view.dart';
-import 'package:agremate_admin/modules/home/view/components/subscription_detail_view.dart';
-import 'package:agremate_admin/modules/home/view/components/expired_subscription_detail_view.dart';
 import 'package:agremate_admin/modules/home/view/components/registered_users_detail_view.dart';
 import 'package:agremate_admin/modules/property/controller/property_controller.dart';
 import 'package:agremate_admin/modules/property/model/property_model.dart';
@@ -17,10 +15,12 @@ import 'package:agremate_admin/core/widgets/web_network_image.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/app_logger.dart';
+import '../../../core/utils/identity_ids.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/dashboard_kpi_card.dart';
 import '../../../core/widgets/full_pdf_page.dart';
+import 'components/contact_unlocks_detail.dart';
 import 'components/rental_agreements_detail.dart';
 import 'components/support_tickets_detail_view.dart';
 
@@ -30,6 +30,7 @@ class HomeView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final controller = Get.find<HomeController>();
+    controller.ensureHomeLoaded();
 
     final metricCards = [
       {'label': AppStrings.registeredUsers,  'numberColor': AppColors.metricBlue},
@@ -86,20 +87,16 @@ class HomeView extends StatelessWidget {
         return const PendingPaymentDetailView();
       }
 
-      if (controller.showSubscriptionDetails.value) {
-        return const SubscriptionDetailView();
-      }
-
-      if (controller.showExpiredSubscriptionDetails.value) {
-        return const ExpiredSubscriptionDetailView();
-      }
-
       if (controller.showRegisteredUsersDetails.value) {
         return const RegisteredUsersDetailView();
       }
 
       if (controller.showRentalAgreements.value) {
         return const RentalAgreementsDetailView();
+      }
+
+      if (controller.showContactUnlocks.value) {
+        return const ContactUnlocksDetailView();
       }
 
       if (controller.showSupportDetails.value) {
@@ -157,6 +154,9 @@ class HomeView extends StatelessWidget {
                         onTap = controller.openRegisteredUsersDetails;
                       } else if (label == AppStrings.rentalAgreement) {
                         onTap = controller.openRentalAgreementDetails;
+                      } else if (label == AppStrings.contactOwner &&
+                          !controller.useLandlordKpis.value) {
+                        onTap = controller.openContactUnlocks;
                       } else if (label == AppStrings.activeSupport) {
                         onTap = controller.openSupportDetails;
                       }
@@ -728,18 +728,11 @@ class _ActivityListCard extends StatelessWidget {
     final nav = Get.find<NavigationController>();
     final pc = Get.find<PropertyController>();
 
+    final propId = (item['propertyId'] ?? item['id'] ?? '').toString();
     final propName = item['propertyName'] ?? item['title'] ?? '';
     PropertyModel? property = pc.properties.firstWhereOrNull(
-      (p) => p.name.toLowerCase() == propName.toLowerCase(),
+      (p) => IdentityIds.same(p.id, propId),
     );
-
-    if (property == null) {
-      final parts = propName.split(' ');
-      property = pc.properties.firstWhereOrNull((p) {
-        final pName = p.name.toLowerCase();
-        return parts.every((part) => pName.contains(part));
-      });
-    }
 
     property ??= PropertyModel(
       id: 'synth-${propName.hashCode}',
@@ -992,18 +985,9 @@ void _openChatProperty(
   final id = propertyId.trim();
   PropertyModel? match;
   for (final p in pc.properties) {
-    if (id.isNotEmpty && p.id == id) {
+    if (IdentityIds.same(p.id, id)) {
       match = p;
       break;
-    }
-  }
-  if (match == null && propertyName.trim().isNotEmpty) {
-    final name = propertyName.trim().toLowerCase();
-    for (final p in pc.properties) {
-      if (p.name.trim().toLowerCase() == name) {
-        match = p;
-        break;
-      }
     }
   }
   if (match == null) {
@@ -2175,6 +2159,400 @@ class _ActivityItemCardState extends State<_ActivityItemCard> {
     }
   }
 
+  String _kept(String? value) {
+    final text = (value ?? '').trim();
+    final key = text.toLowerCase();
+    if (text.isEmpty ||
+        key == 'n/a' ||
+        key == 'null' ||
+        key == '-' ||
+        key == '—') {
+      return '';
+    }
+    return text;
+  }
+
+  Widget _rentCollectionRow(Map<String, dynamic> item) {
+    final image = (item['imageUrl'] ?? '').toString().trim();
+    final paid = (item['paymentDate'] ?? '').toString().trim();
+    final joined = (item['joinedDate'] ?? '').toString().trim();
+    final created = (item['createdDate'] ?? '').toString().trim();
+    const collected = Color(0xFF15803D);
+
+    Widget photo() {
+      return Container(
+        width: 74,
+        height: 58,
+        clipBehavior: Clip.antiAlias,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: AppTheme.bgCardLight,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: image.isEmpty || image == 'null'
+            ? const Icon(Icons.home_rounded, color: AppTheme.brandSteelBlue, size: 22)
+            : WebNetworkImage(
+                url: image,
+                fit: BoxFit.cover,
+                viewIdSuffix: (item['id'] ?? '').toString(),
+                errorWidget: (_) => const Icon(
+                  Icons.home_rounded,
+                  color: AppTheme.brandSteelBlue,
+                  size: 22,
+                ),
+              ),
+      );
+    }
+
+    Widget amountBox(String label, String value) {
+      return Container(
+        width: 96,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: AppTheme.brandWhite,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: AppTheme.border),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: const TextStyle(
+                color: AppTheme.textMuted,
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: AppTheme.brandSteelBlue,
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          (item['title'] ?? '').toString(),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            color: AppTheme.textPrimary,
+            fontSize: 15,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Row(
+          children: [
+            const Icon(Icons.location_on_outlined, size: 14, color: AppTheme.textMuted),
+            const SizedBox(width: 4),
+            Expanded(
+              child: Text(
+                (item['location'] ?? '').toString(),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: AppTheme.textSecondary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (_kept(item['landlordName']?.toString()).isNotEmpty ||
+            _kept(item['tenantName']?.toString()).isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            [
+              if (_kept(item['landlordName']?.toString()).isNotEmpty)
+                'Landlord: ${_kept(item['landlordName']?.toString())}',
+              if (_kept(item['tenantName']?.toString()).isNotEmpty)
+                'Tenant: ${_kept(item['tenantName']?.toString())}',
+            ].join('   |   '),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: AppTheme.textSecondary,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ],
+    );
+
+    final amounts = Row(
+      children: [
+        amountBox('Advance', (item['advanceAmount'] ?? '').toString()),
+        const SizedBox(width: 8),
+        amountBox('Rent', (item['rentAmount'] ?? '').toString()),
+      ],
+    );
+
+    final dates = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (paid.isNotEmpty)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.check_circle, size: 16, color: collected),
+              const SizedBox(width: 6),
+              const Text(
+                'Collected',
+                style: TextStyle(
+                  color: collected,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        if (paid.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            paid,
+            style: const TextStyle(
+              color: AppTheme.textPrimary,
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ],
+        if (joined.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          Text(
+            'Joined: $joined',
+            style: const TextStyle(color: AppTheme.textMuted, fontSize: 12, fontWeight: FontWeight.w500),
+          ),
+        ],
+        if (created.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          Text(
+            'Created: $created',
+            style: const TextStyle(color: AppTheme.textMuted, fontSize: 12, fontWeight: FontWeight.w500),
+          ),
+        ],
+      ],
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final info = Row(
+          children: [
+            photo(),
+            const SizedBox(width: 12),
+            Expanded(child: details),
+          ],
+        );
+        if (constraints.maxWidth < 760) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              info,
+              const SizedBox(height: 12),
+              amounts,
+              const SizedBox(height: 12),
+              dates,
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(child: info),
+            const SizedBox(width: 16),
+            amounts,
+            const SizedBox(width: 22),
+            dates,
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _propertyActivityRow(Map<String, dynamic> item) {
+    final images = (item['propertyImages'] as List?)
+            ?.map((e) => e.toString().trim())
+            .where((url) => url.isNotEmpty && url != 'null')
+            .toList() ??
+        <String>[];
+    final image = images.isEmpty ? '' : images.first;
+    final status = (item['status'] ?? 'Available').toString();
+    final created = (item['createdDate'] ?? '').toString().trim();
+    final joined = (item['joinedDate'] ?? '').toString().trim();
+    final rented = status == 'Rented';
+
+    Widget line(IconData icon, String text) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: AppTheme.textMuted),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: AppTheme.textSecondary,
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    final info = Row(
+      children: [
+        Container(
+          width: 74,
+          height: 58,
+          clipBehavior: Clip.antiAlias,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: AppTheme.bgCardLight,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: image.isEmpty
+              ? const Icon(Icons.home_rounded, color: AppTheme.brandSteelBlue, size: 22)
+              : WebNetworkImage(
+                  url: image,
+                  fit: BoxFit.cover,
+                  viewIdSuffix: (item['id'] ?? item['title'] ?? '').toString(),
+                  errorWidget: (_) => const Icon(
+                    Icons.home_rounded,
+                    color: AppTheme.brandSteelBlue,
+                    size: 22,
+                  ),
+                ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                (item['title'] ?? '').toString(),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: AppTheme.textPrimary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              if ((item['location'] ?? '').toString().trim().isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    const Icon(Icons.location_on_outlined, size: 14, color: AppTheme.textMuted),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        (item['location'] ?? '').toString(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AppTheme.textSecondary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              if (_kept(item['landlordName']?.toString()).isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Landlord: ${_kept(item['landlordName']?.toString())}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: AppTheme.landlordFill,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+              if (rented &&
+                  _kept(item['tenantName']?.toString()).isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  'Tenant: ${_kept(item['tenantName']?.toString())}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: AppTheme.tenantText,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+
+    final meta = Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Align(
+          alignment: Alignment.centerRight,
+          child: StatusBadge.forProperty(PropertyModel.parseStatus(status)),
+        ),
+        if (created.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          line(Icons.calendar_today_outlined, 'Created: $created'),
+        ],
+        if (joined.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          line(Icons.calendar_today_outlined, 'Joined: $joined'),
+        ],
+      ],
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 720) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              info,
+              const SizedBox(height: 12),
+              meta,
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(child: info),
+            const SizedBox(width: 16),
+            SizedBox(width: 240, child: meta),
+          ],
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
@@ -2242,35 +2620,18 @@ class _ActivityItemCardState extends State<_ActivityItemCard> {
                   horizontal: 16,
                   vertical: 16,
                 ),
-                child: _AdaptiveRow(
+                child: title == 'Recent Rent Collections'
+                    ? _rentCollectionRow(item)
+                    : title == 'Property'
+                        ? _propertyActivityRow(item)
+                        : _AdaptiveRow(
                   children: [
                     Expanded(
                       flex: 4,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (title == 'Recent Rent Collections') ...[
-                            Text(
-                              item['title']!,
-                              style: AppTheme.bodyText.copyWith(
-                                color: AppTheme.textPrimary,
-                                fontWeight: FontWeight.w800,
-                                fontSize: 15,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            widget.buildLabelValue(
-                              'Landlord',
-                              item['landlordName'] ?? '',
-                              Colors.black,
-                            ),
-                            const SizedBox(height: 2),
-                            widget.buildLabelValue(
-                              'Tenant',
-                              item['tenantName'] ?? '',
-                              Colors.black,
-                            ),
-                          ] else if (title == 'Recent Service Requests') ...[
+                          if (title == 'Recent Service Requests') ...[
                             Text(
                               item['propertyName'] ?? '',
                               style: AppTheme.bodyText.copyWith(
@@ -2279,18 +2640,22 @@ class _ActivityItemCardState extends State<_ActivityItemCard> {
                                 fontSize: 14,
                               ),
                             ),
-                            const SizedBox(height: 4),
-                            widget.buildLabelValue(
-                              'Landlord: ',
-                              item['landlordName'] ?? '',
-                              AppTheme.landlordFill,
-                            ),
-                            const SizedBox(height: 2),
-                            widget.buildLabelValue(
-                              'Tenant: ',
-                              item['tenantName'] ?? '',
-                              AppTheme.tenantFill,
-                            ),
+                            if (_kept(item['landlordName']?.toString()).isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              widget.buildLabelValue(
+                                'Landlord: ',
+                                _kept(item['landlordName']?.toString()),
+                                AppTheme.landlordFill,
+                              ),
+                            ],
+                            if (_kept(item['tenantName']?.toString()).isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              widget.buildLabelValue(
+                                'Tenant: ',
+                                _kept(item['tenantName']?.toString()),
+                                AppTheme.tenantFill,
+                              ),
+                            ],
                           ] else if (title == 'Recent Subscriptions') ...[
                             Text(
                               item['title']!,
@@ -2308,30 +2673,6 @@ class _ActivityItemCardState extends State<_ActivityItemCard> {
                                 fontSize: 13,
                               ),
                             ),
-                          ] else if (title == 'Property') ...[
-                            Text(
-                              item['title']!,
-                              style: AppTheme.bodyText.copyWith(
-                                color: AppTheme.textPrimary,
-                                fontWeight: FontWeight.w800,
-                                fontSize: 15,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            const SizedBox(height: 4),
-                            widget.buildLabelValue(
-                              'Landlord',
-                              item['landlordName'] ?? '',
-                              AppTheme.landlordFill,
-                            ),
-                            if (item['status'] == 'Rented') ...[
-                              const SizedBox(height: 2),
-                              widget.buildLabelValue(
-                                'Tenant',
-                                item['tenantName'] ?? 'Akash Roy',
-                                AppTheme.tenantFill,
-                              ),
-                            ],
                           ] else if (title == 'Document') ...[
                             Text(
                               item['propertyName'] ?? 'Green Villa',
@@ -2411,120 +2752,7 @@ class _ActivityItemCardState extends State<_ActivityItemCard> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          if (title == 'Recent Rent Collections') ...[
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              mainAxisAlignment: MainAxisAlignment.end,
-                              children: [
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    SizedBox(
-                                      width: 140,
-                                      child: Container(
-                                        width: double.infinity,
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 2,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: Colors.white,
-                                          borderRadius: BorderRadius.circular(
-                                            8,
-                                          ),
-                                          border: Border.all(
-                                            color: AppTheme.accentBlue
-                                                .withValues(alpha: 0.8),
-                                            width: 1.2,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          'Advance: ${item['advanceAmount']}',
-                                          textAlign: TextAlign.center,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            color: Colors.black,
-                                            fontWeight: FontWeight.w700,
-                                            fontSize: 11,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    SizedBox(
-                                      width: 140,
-                                      child: Container(
-                                        width: double.infinity,
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 2,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: Colors.white,
-                                          borderRadius: BorderRadius.circular(
-                                            8,
-                                          ),
-                                          border: Border.all(
-                                            color: AppTheme.accentBlue
-                                                .withValues(alpha: 0.8),
-                                            width: 1.2,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          'Rent: ${item['rentAmount']}',
-                                          textAlign: TextAlign.center,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            color: Colors.black,
-                                            fontWeight: FontWeight.w700,
-                                            fontSize: 11,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(width: 12),
-                                SizedBox(
-                                  width: 180,
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.end,
-                                    children: [
-                                      widget.buildMetadataRow(
-                                        Icons.location_on_outlined,
-                                        item['location'] ?? '',
-                                      ),
-                                      const SizedBox(height: 6),
-                                      widget.buildMetadataRow(
-                                        Icons.calendar_today_outlined,
-                                        'Joined: ${item['joinedDate']}',
-                                      ),
-                                      if ((item['paymentDate'] ?? '')
-                                          .toString()
-                                          .isNotEmpty) ...[
-                                        const SizedBox(height: 6),
-                                        widget.buildMetadataRow(
-                                          Icons.payments_outlined,
-                                          'Paid: ${item['paymentDate']}',
-                                        ),
-                                      ],
-                                      if ((item['createdDate'] ?? '')
-                                          .toString()
-                                          .isNotEmpty) ...[
-                                        const SizedBox(height: 6),
-                                        widget.buildMetadataRow(
-                                          Icons.home_outlined,
-                                          'Created: ${item['createdDate']}',
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ] else if (title == 'Recent Service Requests') ...[
+                          if (title == 'Recent Service Requests') ...[
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
@@ -2707,131 +2935,6 @@ class _ActivityItemCardState extends State<_ActivityItemCard> {
                             ),
                             const SizedBox(height: 12),
                             widget.buildUsageIndicator(item),
-                          ] else if (title == 'Property') ...[
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.end,
-                                  children: [
-                                    Flexible(
-                                      flex: 2,
-                                      child: ConstrainedBox(
-                                        constraints: const BoxConstraints(
-                                          maxWidth: 152,
-                                        ),
-                                        child: _buildPropertyThumbnails(item),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    SizedBox(
-                                      width: 100,
-                                      child: widget.buildOutlinedChip(
-                                        item['status'] ?? 'Available',
-                                        (item['status']
-                                                    ?.toString()
-                                                    .toLowerCase()
-                                                    .contains('maintenance') ==
-                                                true)
-                                            ? AppTheme.brandRed
-                                            : (item['status']
-                                                    ?.toString()
-                                                    .toLowerCase()
-                                                    .contains('unknown') ==
-                                                true)
-                                            ? AppTheme.accentBlue
-                                            : (item['status']
-                                                    ?.toString()
-                                                    .toLowerCase()
-                                                    .contains('available') ==
-                                                true)
-                                            ? AppTheme.statusAvailableText
-                                            : const Color(0xFF27AE60),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Flexible(
-                                      flex: 3,
-                                      child: SizedBox(
-                                        width: 120,
-                                        child: Row(
-                                          children: [
-                                            const Icon(
-                                              Icons.location_on_outlined,
-                                              size: 14,
-                                              color: Colors.black,
-                                            ),
-                                            const SizedBox(width: 4),
-                                            Expanded(
-                                              child: Text(
-                                                item['location'] ?? '',
-                                                style: AppTheme.caption
-                                                    .copyWith(
-                                                      fontSize: 10,
-                                                      color: Colors.black,
-                                                    ),
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 4),
-                                            InkWell(
-                                              onTap: () {
-                                              },
-                                              child: const Icon(
-                                                Icons.more_vert,
-                                                size: 18,
-                                                color: AppTheme.textMuted,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 1),
-                                if ((item['joinedDate'] ?? '').toString().isNotEmpty)
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.end,
-                                    children: [
-                                      const Icon(
-                                        Icons.calendar_today_outlined,
-                                        size: 14,
-                                        color: Colors.black,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        'Joined: ${item['joinedDate']}',
-                                        style: AppTheme.caption.copyWith(
-                                          fontSize: 10.5,
-                                          color: Colors.black,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                if ((item['createdDate'] ?? '')
-                                    .toString()
-                                    .isNotEmpty)
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.end,
-                                    children: [
-                                      const Icon(
-                                        Icons.calendar_today_outlined,
-                                        size: 14,
-                                        color: Colors.black,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        'Created: ${item['createdDate']}',
-                                        style: AppTheme.caption.copyWith(
-                                          fontSize: 10.5,
-                                          color: Colors.black,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                              ],
-                            ),
                           ] else if (title == 'Support') ...[
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.end,
@@ -3006,6 +3109,19 @@ class _HomeServiceRequestCard extends StatelessWidget {
 
   const _HomeServiceRequestCard({required this.item, this.rawModel});
 
+  String _kept(String? value) {
+    final text = (value ?? '').trim();
+    final key = text.toLowerCase();
+    if (text.isEmpty ||
+        key == 'n/a' ||
+        key == 'null' ||
+        key == '-' ||
+        key == '—') {
+      return '';
+    }
+    return text;
+  }
+
   @override
   Widget build(BuildContext context) {
     final status = item['status']?.toString().toLowerCase() ?? 'pending';
@@ -3050,45 +3166,42 @@ class _HomeServiceRequestCard extends StatelessWidget {
                         style: AppTheme.heading3.copyWith(fontSize: 16),
                       ),
                       const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.person_outline_rounded,
-                            size: 14,
-                            color: AppTheme.textMuted,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            item['tenantName'] != null &&
-                                    item['tenantName'] != 'N/A'
-                                ? 'Tenant: ${item['tenantName']}'
-                                : 'No Tenant',
-                            style: AppTheme.caption.copyWith(
-                              fontWeight: FontWeight.w600,
+                      if (_kept(item['tenantName']?.toString()).isNotEmpty) ...[
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.person_outline_rounded,
+                              size: 14,
+                              color: AppTheme.textMuted,
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.business_center_outlined,
-                            size: 14,
-                            color: AppTheme.textMuted,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            item['landlordName'] != null &&
-                                    item['landlordName'] != 'N/A'
-                                ? 'Landlord: ${item['landlordName']}'
-                                : 'No Landlord',
-                            style: AppTheme.caption.copyWith(
-                              fontWeight: FontWeight.w600,
+                            const SizedBox(width: 4),
+                            Text(
+                              'Tenant: ${_kept(item['tenantName']?.toString())}',
+                              style: AppTheme.caption.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                      ],
+                      if (_kept(item['landlordName']?.toString()).isNotEmpty)
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.business_center_outlined,
+                              size: 14,
+                              color: AppTheme.textMuted,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Landlord: ${_kept(item['landlordName']?.toString())}',
+                              style: AppTheme.caption.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
                     ],
                   ),
                 ),
