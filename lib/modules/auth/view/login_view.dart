@@ -69,13 +69,23 @@ class _LoginViewState extends State<LoginView> {
         builder: (context, c) {
           final wide = c.maxWidth >= 900;
           if (wide) {
+            final formWidth = (c.maxWidth * 0.44).clamp(460.0, 620.0);
             return SizedBox(
               width: c.maxWidth,
               height: c.maxHeight,
-              child: Row(
+              child: Stack(
+                fit: StackFit.expand,
                 children: [
-                  const Expanded(flex: 105, child: _BrandPanelWide()),
-                  Expanded(flex: 100, child: _formsPanel(wide: true)),
+                  const _LoginBackdrop(),
+                  const _BrandPanelWide(),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: SizedBox(
+                      width: formWidth,
+                      height: c.maxHeight,
+                      child: _formsPanel(wide: true),
+                    ),
+                  ),
                 ],
               ),
             );
@@ -87,22 +97,11 @@ class _LoginViewState extends State<LoginView> {
   }
 
   Widget _buildMobileView(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            Color(0xFF6EAFFF),
-            Color(0xFFA5CFFF),
-            Color(0xFFD6EAFF),
-            Color(0xFFEFF5FF),
-          ],
-          stops: [0.0, 0.35, 0.65, 1.0],
-        ),
-      ),
-      child: SingleChildScrollView(
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        const _LoginBackdrop(),
+        SingleChildScrollView(
         physics: const BouncingScrollPhysics(),
         child: SafeArea(
           bottom: false,
@@ -112,58 +111,20 @@ class _LoginViewState extends State<LoginView> {
               _buildMobileHeader(),
               _buildMobileTitles(),
               _buildMobileFeatures(),
-              const _MobileHouseScene(),
               _buildMobileFormCard(),
-              const SizedBox(height: 16),
+              const SizedBox(height: 24),
             ],
           ),
         ),
       ),
+      ],
     );
   }
 
   Widget _buildMobileHeader() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-      child: Row(
-        children: [
-          Container(
-            width: 66,
-            height: 66,
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.88),
-              borderRadius: BorderRadius.circular(18),
-              boxShadow: [
-                BoxShadow(
-                  color: AppColors.royalBlue.withValues(alpha: 0.12),
-                  blurRadius: 16,
-                  offset: const Offset(0, 6),
-                ),
-              ],
-            ),
-            child: Image.asset(
-              'assets/images/agremate_icon.jpg',
-              fit: BoxFit.contain,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Agremate',
-                style: _p(12, w: FontWeight.w600, color: AppColors.navy, height: 1.25),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                'Rent • Manage • Grow',
-                style: _p(12, w: FontWeight.w600, color: AppColors.navy, height: 1.25),
-              ),
-            ],
-          ),
-        ],
-      ),
+    return const Padding(
+      padding: EdgeInsets.fromLTRB(20, 16, 20, 0),
+      child: _Logo(compact: true),
     );
   }
 
@@ -173,18 +134,38 @@ class _LoginViewState extends State<LoginView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Smarter Property\nManagement',
-            style: _p(28, w: FontWeight.w700, color: AppColors.navy, height: 1.16),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text.rich(
+              TextSpan(
+                text: 'Smarter Property ',
+                children: [
+                  TextSpan(
+                    text: 'Management',
+                    style: _p(28, w: FontWeight.w700, color: AppColors.royalBlue, height: 1.16),
+                  ),
+                ],
+              ),
+              maxLines: 1,
+              softWrap: false,
+              style: _p(28, w: FontWeight.w700, color: AppColors.navy, height: 1.16),
+            ),
           ),
           const SizedBox(height: 10),
-          Text(
-            'Find, Rent and Manage Properties\nwith Ease',
-            style: _p(
-              15,
-              w: FontWeight.w400,
-              color: AppColors.navy.withValues(alpha: 0.9),
-              height: 1.35,
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'Find, Rent and Manage Properties with Ease',
+              maxLines: 1,
+              softWrap: false,
+              style: _p(
+                15,
+                w: FontWeight.w400,
+                color: AppColors.navy.withValues(alpha: 0.9),
+                height: 1.35,
+              ),
             ),
           ),
         ],
@@ -194,22 +175,29 @@ class _LoginViewState extends State<LoginView> {
 
   Widget _buildMobileFeatures() {
     return const Padding(
-      padding: EdgeInsets.fromLTRB(16, 22, 16, 10),
+      padding: EdgeInsets.fromLTRB(20, 22, 20, 10),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _MobileFeatureItem(
-            icon: Icons.home_rounded,
-            label: 'Manage\nProperties',
+          Expanded(
+            child: _MobileFeatureItem(
+              icon: Icons.home_rounded,
+              label: 'Manage\nProperties',
+            ),
           ),
-          _MobileFeatureItem(
-            icon: Icons.groups_rounded,
-            label: 'Connect\nTenants',
+          SizedBox(width: 12),
+          Expanded(
+            child: _MobileFeatureItem(
+              icon: Icons.groups_rounded,
+              label: 'Connect\nTenants',
+            ),
           ),
-          _MobileFeatureItem(
-            icon: Icons.trending_up_rounded,
-            label: 'Grow Your\nBusiness',
+          SizedBox(width: 12),
+          Expanded(
+            child: _MobileFeatureItem(
+              icon: Icons.trending_up_rounded,
+              label: 'Grow Your\nBusiness',
+            ),
           ),
         ],
       ),
@@ -217,10 +205,8 @@ class _LoginViewState extends State<LoginView> {
   }
 
   Widget _buildMobileFormCard() {
-    return Transform.translate(
-      offset: const Offset(0, -32),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
         child: Obx(() {
           final isOtpSent = auth.isOtpSent.value;
           final loading = auth.isLoading.value;
@@ -247,52 +233,7 @@ class _LoginViewState extends State<LoginView> {
             child: Column(
               children: [
                 Padding(
-                  padding: const EdgeInsets.only(top: 14),
-                  child: Row(
-                    children: [
-                      const SizedBox(width: 24),
-                      const Expanded(
-                        child:
-                            Divider(color: Color(0xFFD6E4FA), thickness: 1.2),
-                      ),
-                      const SizedBox(width: 14),
-                      Container(
-                        width: 52,
-                        height: 52,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: Colors.white,
-                          border: Border.all(
-                            color: const Color(0xFFD6E4FA),
-                            width: 1.5,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppColors.royalBlue.withValues(alpha: 0.10),
-                              blurRadius: 10,
-                              offset: const Offset(0, 4),
-                            ),
-                          ],
-                        ),
-                        child: Icon(
-                          isOtpSent
-                              ? Icons.verified_user_rounded
-                              : Icons.home_outlined,
-                          size: 26,
-                          color: AppColors.royalBlue,
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      const Expanded(
-                        child:
-                            Divider(color: Color(0xFFD6E4FA), thickness: 1.2),
-                      ),
-                      const SizedBox(width: 24),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(22, 14, 22, 18),
+                  padding: EdgeInsets.fromLTRB(22, isOtpSent ? 26 : 22, 22, 8),
                   child: isOtpSent
                       ? _buildMobileVerifyContent(
                           loading: loading,
@@ -306,12 +247,11 @@ class _LoginViewState extends State<LoginView> {
                           errMsg: errMsg,
                         ),
                 ),
-                _buildMobileFooter(),
+                if (!isOtpSent) const _CardSkyline(),
               ],
             ),
           );
         }),
-      ),
     );
   }
 
@@ -322,6 +262,8 @@ class _LoginViewState extends State<LoginView> {
   }) {
     return Column(
       children: [
+        const _LoginCardLogo(size: 52),
+        const SizedBox(height: 14),
         Text.rich(
           TextSpan(
             text: 'Welcome ',
@@ -411,6 +353,16 @@ class _LoginViewState extends State<LoginView> {
   }) {
     return Column(
       children: [
+        Container(
+          width: 52,
+          height: 52,
+          decoration: const BoxDecoration(
+            shape: BoxShape.circle,
+            color: Color(0xFFE8F2FF),
+          ),
+          child: const Icon(Icons.verified_user_rounded, size: 26, color: Color(0xFF0B4FD0)),
+        ),
+        const SizedBox(height: 12),
         Text(
           AppStrings.verifyOtp,
           textAlign: TextAlign.center,
@@ -457,33 +409,41 @@ class _LoginViewState extends State<LoginView> {
               style: _p(12, color: AppColors.error),
             ),
           ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 18),
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            TextButton.icon(
-              onPressed: loading || secondsRemaining > 0
-                  ? null
-                  : () => auth.onResendOtpPressed(),
-              icon: Icon(
-                Icons.refresh_rounded,
-                size: 18,
-                color: secondsRemaining > 0 ? AppColors.hintGrey : AppColors.royalBlue,
-              ),
-              label: Text(
-                secondsRemaining > 0
-                    ? AppStrings.resendOtpIn(
-                        auth.formatTime(secondsRemaining),
-                      )
-                    : AppStrings.resendOtp,
-                style: _p(
-                  13.5,
-                  w: FontWeight.w500,
+            Expanded(
+              child: TextButton.icon(
+                style: TextButton.styleFrom(
+                  overlayColor: Colors.transparent,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                ),
+                onPressed: loading || secondsRemaining > 0
+                    ? null
+                    : () => auth.onResendOtpPressed(),
+                icon: Icon(
+                  Icons.refresh_rounded,
+                  size: 16,
                   color: secondsRemaining > 0 ? AppColors.hintGrey : AppColors.royalBlue,
+                ),
+                label: Text(
+                  secondsRemaining > 0
+                      ? AppStrings.resendOtpIn(
+                          auth.formatTime(secondsRemaining),
+                        )
+                      : AppStrings.resendOtp,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: _p(
+                    12.5,
+                    w: FontWeight.w600,
+                    color: secondsRemaining > 0 ? AppColors.hintGrey : AppColors.royalBlue,
+                  ),
                 ),
               ),
             ),
             TextButton(
+              style: TextButton.styleFrom(overlayColor: Colors.transparent),
               onPressed: loading
                   ? null
                   : () {
@@ -492,7 +452,7 @@ class _LoginViewState extends State<LoginView> {
                     },
               child: Text(
                 AppStrings.changeNumber,
-                style: _p(13.5, w: FontWeight.w500, color: AppColors.textGrey),
+                style: _p(12.5, w: FontWeight.w600, color: AppColors.textGrey),
               ),
             ),
           ],
@@ -505,43 +465,6 @@ class _LoginViewState extends State<LoginView> {
           onTap: () => auth.onVerifyOtpPressed(_otpValue.trim()),
         ),
         if (errMsg.isNotEmpty) _errorRow(errMsg),
-      ],
-    );
-  }
-
-  Widget _buildMobileFooter() {
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Row(
-            children: [
-              const Expanded(
-                child: Divider(color: Color(0xFFD8E2F0), thickness: 1),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: Text(
-                  'Trusted by Property Owners & Tenants',
-                  style:
-                      _p(11, w: FontWeight.w500, color: const Color(0xFF6B7A99)),
-                ),
-              ),
-              const Expanded(
-                child: Divider(color: Color(0xFFD8E2F0), thickness: 1),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 8),
-        const ClipRRect(
-          borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
-          child: SizedBox(
-            width: double.infinity,
-            height: 38,
-            child: CustomPaint(painter: _SkylinePainter()),
-          ),
-        ),
       ],
     );
   }
@@ -572,59 +495,33 @@ class _LoginViewState extends State<LoginView> {
             );
     });
 
-    return ClipRect(
-      child: Stack(
-        children: [
-          Positioned(
-            top: -110,
-            right: -110,
-            child: Container(
-              width: 300,
-              height: 300,
-              decoration: const BoxDecoration(
-                  shape: BoxShape.circle, color: Color(0xFFD3E3FC)),
-            ),
-          ),
-          Positioned(
-            top: -60,
-            right: -60,
-            child: Container(
-              width: 180,
-              height: 180,
-              decoration: const BoxDecoration(
-                  shape: BoxShape.circle, color: Color(0xFFE3EEFF)),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
-            child: Center(
-              child: wide
-                  ? FittedBox(
+    return Padding(
+      padding: EdgeInsets.fromLTRB(wide ? 12 : 20, 24, wide ? 48 : 20, 24),
+      child: Center(
+        child: wide
+            ? FittedBox(
                 fit: BoxFit.scaleDown,
-                child: SizedBox(width: 640, child: content),
+                child: SizedBox(width: 480, child: content),
               )
-                  : ConstrainedBox(
+            : ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 480),
                 child: content,
               ),
-            ),
-          ),
-        ],
       ),
     );
   }
 
   Widget _card({required Widget child}) => Container(
     width: double.infinity,
-    padding: const EdgeInsets.fromLTRB(44, 44, 44, 44),
+    padding: const EdgeInsets.fromLTRB(32, 34, 32, 32),
     decoration: BoxDecoration(
       color: Colors.white,
-      borderRadius: BorderRadius.circular(22),
+      borderRadius: BorderRadius.circular(28),
       boxShadow: [
         BoxShadow(
-          color: const Color(0xFF1E50AA).withValues(alpha: 0.12),
-          blurRadius: 40,
-          offset: const Offset(0, 18),
+          color: const Color(0xFF1E50AA).withValues(alpha: 0.10),
+          blurRadius: 36,
+          offset: const Offset(0, 16),
         ),
       ],
     ),
@@ -639,19 +536,44 @@ class _LoginViewState extends State<LoginView> {
   }) {
     return _card(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          _loginFields(
+            loading: loading,
+            isOtpSent: isOtpSent,
+            phoneErr: phoneErr,
+            errMsg: errMsg,
+          ),
+          if (errMsg.isNotEmpty) _errorRow(errMsg),
+          const SizedBox(height: 8),
+          const _CardSkyline(),
+        ],
+      ),
+    );
+  }
+
+  Widget _loginFields({
+    required bool loading,
+    required bool isOtpSent,
+    required String? phoneErr,
+    required String errMsg,
+  }) {
+    return Column(
+      children: [
+          const _LoginCardLogo(),
+          const SizedBox(height: 16),
           Text.rich(
             TextSpan(
               text: 'Welcome ',
-              children: [TextSpan(text: 'Back!', style: _p(34, w: FontWeight.w700, color: AppColors.royalBlue))],
+              children: [TextSpan(text: 'Back!', style: _p(28, w: FontWeight.w700, color: AppColors.royalBlue))],
             ),
-            style: _p(34, w: FontWeight.w700, color:AppColors.navy),
+            textAlign: TextAlign.center,
+            style: _p(28, w: FontWeight.w700, color:AppColors.navy),
           ),
           const SizedBox(height: 8),
           Text('Login to your Agremate account',
-              style: _p(16, color: AppColors.textDark)),
-          const SizedBox(height: 24),
+              textAlign: TextAlign.center,
+              style: _p(14, color: const Color(0xFF5C6B82))),
+          const SizedBox(height: 22),
           TextField(
             controller: _phoneController,
             keyboardType: TextInputType.phone,
@@ -675,22 +597,24 @@ class _LoginViewState extends State<LoginView> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const SizedBox(width: 16),
-                  const Icon(Icons.call, color:AppColors.navy, size: 22),
+                  const Icon(Icons.phone_outlined, color: AppColors.royalBlue, size: 20),
                   const SizedBox(width: 8),
                   Text(AppStrings.countryCode,
                       style: _p(16, w: FontWeight.w600, color: AppColors.textDark)),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 10),
+                  Container(width: 1, height: 18, color: const Color(0xFFD5DEEA)),
+                  const SizedBox(width: 10),
                 ],
               ),
-              enabledBorder: _pill(AppColors.royalBlue, 2),
-              border: _pill(AppColors.royalBlue, 2),
-              focusedBorder: _pill(AppColors.sky, 3),
-              errorBorder: _pill(AppColors.error, 2),
-              focusedErrorBorder: _pill(AppColors.error, 3),
+              enabledBorder: _pill(const Color(0xFF2E80E5), 1.6),
+              border: _pill(const Color(0xFF2E80E5), 1.6),
+              focusedBorder: _pill(AppColors.sky, 2),
+              errorBorder: _pill(AppColors.error, 1.6),
+              focusedErrorBorder: _pill(AppColors.error, 2),
             ),
             onChanged: (val) => auth.onPhoneChanged(val),
           ),
-          const SizedBox(height: 22),
+          const SizedBox(height: 18),
           _GradientButton(
             label: AppStrings.sendOtp,
             icon: Icons.arrow_forward,
@@ -698,9 +622,7 @@ class _LoginViewState extends State<LoginView> {
             disabled: loading,
             onTap: () => auth.onSendOtpPressed(_phoneController.text.trim()),
           ),
-          if (errMsg.isNotEmpty) _errorRow(errMsg),
         ],
-      ),
     );
   }
 
@@ -719,44 +641,35 @@ class _LoginViewState extends State<LoginView> {
   }) {
     return _card(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: const BoxDecoration(
-                    shape: BoxShape.circle, color: Color(0xFFEEF4FF)),
-                child: const Icon(Icons.verified_user_rounded,
-                    size: 26, color: Color(0xFF0B4FD0)),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(AppStrings.verifyOtp,
-                        style: _p(26, w: FontWeight.w600, color:AppColors.navy)),
-                    const SizedBox(height: 4),
-                    Text(
-                      isOtpSent
-                          ? AppStrings.otpSentTo(
-                          AuthController.otpLength, auth.phoneNumber.value)
-                          : 'Enter the ${AuthController.otpLength} digit code sent to your mobile number',
-                      style: _p(15, color: AppColors.textDark),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+          Container(
+            width: 56,
+            height: 56,
+            decoration: const BoxDecoration(
+              shape: BoxShape.circle,
+              color: Color(0xFFE8F2FF),
+            ),
+            child: const Icon(Icons.verified_user_rounded, size: 28, color: Color(0xFF0B4FD0)),
           ),
-          const SizedBox(height: 28),
+          const SizedBox(height: 14),
+          Text(
+            AppStrings.verifyOtp,
+            textAlign: TextAlign.center,
+            style: _p(26, w: FontWeight.w700, color: AppColors.navy),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            isOtpSent
+                ? AppStrings.otpSentTo(AuthController.otpLength, auth.phoneNumber.value)
+                : 'Enter the ${AuthController.otpLength} digit code sent to your mobile number',
+            textAlign: TextAlign.center,
+            style: _p(14, color: const Color(0xFF5C6B82)),
+          ),
+          const SizedBox(height: 26),
           LayoutBuilder(builder: (context, c) {
-            const gap = 16.0;
+            const gap = 14.0;
             final n = AuthController.otpLength;
-            final box = math.min(72.0, (c.maxWidth - gap * (n - 1)) / n);
+            final box = math.min(64.0, (c.maxWidth - gap * (n - 1)) / n);
             return Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -769,42 +682,60 @@ class _LoginViewState extends State<LoginView> {
           }),
           if (otpErr != null)
             Padding(
-              padding: const EdgeInsets.only(top: 10, left: 4),
-              child: Text(otpErr, style: _p(13, color: AppColors.error)),
+              padding: const EdgeInsets.only(top: 10),
+              child: Text(
+                otpErr,
+                textAlign: TextAlign.center,
+                style: _p(13, color: AppColors.error),
+              ),
             ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 18),
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              TextButton.icon(
-                onPressed: loading || secondsRemaining > 0
-                    ? null
-                    : () => auth.onResendOtpPressed(),
-                icon: Icon(Icons.refresh_rounded,
-                    size: 22,
-                    color: secondsRemaining > 0 ? AppColors.hintGrey : AppColors.royalBlue),
-                label: Text(
-                  secondsRemaining > 0
-                      ? AppStrings.resendOtpIn(auth.formatTime(secondsRemaining))
-                      : AppStrings.resendOtp,
-                  style: _p(16,
-                      w: FontWeight.w500,
-                      color: secondsRemaining > 0 ? AppColors.hintGrey : AppColors.royalBlue),
+              Expanded(
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(
+                    overlayColor: Colors.transparent,
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                  ),
+                  onPressed: loading || secondsRemaining > 0
+                      ? null
+                      : () => auth.onResendOtpPressed(),
+                  icon: Icon(
+                    Icons.refresh_rounded,
+                    size: 18,
+                    color: secondsRemaining > 0 ? AppColors.hintGrey : AppColors.royalBlue,
+                  ),
+                  label: Text(
+                    secondsRemaining > 0
+                        ? AppStrings.resendOtpIn(auth.formatTime(secondsRemaining))
+                        : AppStrings.resendOtp,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: _p(
+                      13.5,
+                      w: FontWeight.w600,
+                      color: secondsRemaining > 0 ? AppColors.hintGrey : AppColors.royalBlue,
+                    ),
+                  ),
                 ),
               ),
               TextButton(
+                style: TextButton.styleFrom(overlayColor: Colors.transparent),
                 onPressed: loading
                     ? null
                     : () {
-                  auth.onChangeNumberPressed();
-                  _clearOtpBoxes();
-                },
-                child: Text(AppStrings.changeNumber,
-                    style: _p(16, w: FontWeight.w500, color: AppColors.textGrey)),
+                        auth.onChangeNumberPressed();
+                        _clearOtpBoxes();
+                      },
+                child: Text(
+                  AppStrings.changeNumber,
+                  style: _p(13.5, w: FontWeight.w600, color: AppColors.textGrey),
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 8),
           _GradientButton(
             label: 'Verify & Login',
             loading: loading && isOtpSent,
@@ -838,21 +769,21 @@ class _LoginViewState extends State<LoginView> {
         keyboardType: TextInputType.number,
         maxLength: 1,
         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-        style: _p(26, w: FontWeight.w600, color:AppColors.navy),
+        style: _p(22, w: FontWeight.w700, color:AppColors.navy),
         decoration: InputDecoration(
           filled: true,
-          fillColor: Colors.white,
+          fillColor: const Color(0xFFF7FAFF),
           hoverColor: Colors.transparent,
           counterText: '',
           isDense: true,
           contentPadding: EdgeInsets.zero,
           enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(16),
-            borderSide: BorderSide(color: hasError ? AppColors.error: AppColors.borderBlue, width: 2),
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide(color: hasError ? AppColors.error: const Color(0xFFD6E4F5), width: 1.5),
           ),
           focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(16),
-            borderSide: BorderSide(color: hasError ? AppColors.error: AppColors.royalBlue, width: 2.5),
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide(color: hasError ? AppColors.error: AppColors.royalBlue, width: 2),
           ),
         ),
         onChanged: (v) {
@@ -948,55 +879,71 @@ const _panelGradient = LinearGradient(
   colors: [Color(0xFF5EA8FF), Color(0xFF9CCBFF), Color(0xFFE3EFFF)],
 );
 
-/// Desktop: fills the full height, curved right edge, text on top, house at the bottom.
 class _BrandPanelWide extends StatelessWidget {
   const _BrandPanelWide();
 
   @override
   Widget build(BuildContext context) {
-    return ShaderMask(
-      blendMode: BlendMode.dstIn,
-      shaderCallback: (rect) => const LinearGradient(
-        begin: Alignment.centerLeft,
-        end: Alignment.centerRight,
-        colors: [Colors.white, Colors.white, Colors.transparent],
-        stops: [0.0, 0.72, 1.0],
-      ).createShader(rect),
-      child: ClipPath(
-      clipper: _PanelClipper(),
-      child: Container(
-        decoration: const BoxDecoration(gradient: _panelGradient),
-        child: LayoutBuilder(
-          builder: (context, c) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(56, 40, 0, 0),
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxHeight: c.maxHeight * 0.60,
-                      maxWidth: c.maxWidth * 0.80,
-                    ),
-                    child: const FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.topLeft,
-                      child: _BrandText(wide: true),
-                    ),
-                  ),
+    return LayoutBuilder(
+      builder: (context, c) {
+        final textWidth = math.min(620.0, c.maxWidth * 0.46);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(56, 40, 24, 0),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: c.maxHeight * 0.58,
+                  maxWidth: textWidth,
                 ),
-                const Expanded(child: _HouseScene()),
-              ],
-            );
-          },
-        ),
-      ),
-      ),
+                child: const FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.topLeft,
+                  child: _BrandText(wide: true),
+                ),
+              ),
+            ),
+            const Expanded(child: _HouseScene()),
+          ],
+        );
+      },
     );
   }
 }
 
-/// Phone: stacked above the forms.
+class _LoginBackdrop extends StatelessWidget {
+  const _LoginBackdrop();
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Image.asset(
+          'assets/images/house.jpg',
+          fit: BoxFit.cover,
+          alignment: Alignment.center,
+        ),
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Color(0x66EAF6FF),
+                Color(0x220B4FD0),
+                Color(0x660B3F86),
+              ],
+              stops: [0.0, 0.45, 1.0],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _BrandPanelNarrow extends StatelessWidget {
   const _BrandPanelNarrow();
 
@@ -1032,23 +979,45 @@ class _BrandText extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const _Logo(),
-        const SizedBox(height: 36),
-        Text(
-          'Smarter Property\nManagement',
-          style: _p(wide ? 46 : 32, w: FontWeight.w700, color:AppColors.navy, height: 1.12),
+        const SizedBox(height: 28),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text.rich(
+            TextSpan(
+              text: 'Smarter Property ',
+              children: [
+                TextSpan(
+                  text: 'Management',
+                  style: _p(wide ? 42 : 32, w: FontWeight.w700, color: AppColors.royalBlue, height: 1.08),
+                ),
+              ],
+            ),
+            maxLines: 1,
+            softWrap: false,
+            style: _p(wide ? 42 : 32, w: FontWeight.w700, color: AppColors.navy, height: 1.08),
+          ),
         ),
         const SizedBox(height: 12),
-        Text(
-          'Find, Rent and Manage Properties\nwith Ease',
-          style: _p(wide ? 20 : 16, color:AppColors.navy, height: 1.4),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            'Find, Rent and Manage Properties with Ease',
+            maxLines: 1,
+            softWrap: false,
+            style: _p(wide ? 18 : 16, color: const Color(0xFF163A66), height: 1.4),
+          ),
         ),
         const SizedBox(height: 28),
-        const Wrap(
-          spacing: 28,
-          runSpacing: 16,
+        const Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _Feature(icon: Icons.home_rounded, label: 'Manage\nProperties'),
+            SizedBox(width: 48),
             _Feature(icon: Icons.groups_rounded, label: 'Connect\nTenants'),
+            SizedBox(width: 48),
             _Feature(icon: Icons.trending_up_rounded, label: 'Grow Your\nBusiness'),
           ],
         ),
@@ -1058,139 +1027,46 @@ class _BrandText extends StatelessWidget {
   }
 }
 
-/// House photo (fades into the sky) with the blue wave across the bottom.
 class _HouseScene extends StatelessWidget {
   const _HouseScene();
 
-  static const _aspect = 680 / 290;
-
   @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, c) {
-        final w = c.maxWidth, h = c.maxHeight;
-        double imgW = w, imgH = w / _aspect;
-        if (imgH > h) {
-          imgH = h;
-          imgW = h * _aspect;
-        }
-        final waveH = math.max(56.0, imgH * 0.20);
-
-        Widget photo = Image.asset(
-          'assets/images/house.jpg',
-          width: imgW,
-          height: imgH,
-          fit: BoxFit.cover,
-          semanticLabel: 'Modern house surrounded by city towers at dusk',
-        );
-        photo = ShaderMask(
-          blendMode: BlendMode.dstIn,
-          shaderCallback: (r) => const LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Colors.transparent, Colors.white],
-            stops: [0.0, 0.30],
-          ).createShader(r),
-          child: ShaderMask(
-            blendMode: BlendMode.dstIn,
-            shaderCallback: (r) => const LinearGradient(
-              begin: Alignment.centerLeft,
-              end: Alignment.centerRight,
-              colors: [Colors.white, Colors.white, Colors.transparent],
-              stops: [0.0, 0.82, 1.0],
-            ).createShader(r),
-            child: photo,
-          ),
-        );
-
-        return Stack(
-          children: [
-            Positioned(left: 0, bottom: 0, width: imgW, height: imgH, child: photo),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              height: waveH,
-              child: CustomPaint(painter: _WavePainter()),
-            ),
-          ],
-        );
-      },
-    );
-  }
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
-class _WavePainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size s) {
-    final w = s.width, h = s.height;
-    final back = Path()
-      ..moveTo(0, h * 0.35)
-      ..cubicTo(w * 0.30, h * 0.02, w * 0.60, h * 0.55, w, h * 0.10)
-      ..lineTo(w, h)
-      ..lineTo(0, h)
-      ..close();
-    canvas.drawPath(back, Paint()..color = const Color(0xFF4A98F8));
-
-    final front = Path()
-      ..moveTo(0, h * 0.62)
-      ..cubicTo(w * 0.28, h * 0.28, w * 0.62, h * 0.95, w, h * 0.45)
-      ..lineTo(w, h)
-      ..lineTo(0, h)
-      ..close();
-    canvas.drawPath(
-      front,
-      Paint()
-        ..shader = const LinearGradient(
-          colors: [Color(0xFF0B4FD0), Color(0xFF1E7BFF)],
-        ).createShader(Rect.fromLTWH(0, 0, w, h)),
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter old) => false;
-}
-
-/// The wavy right edge of the brand panel on desktop.
-class _PanelClipper extends CustomClipper<Path> {
-  @override
-  Path getClip(Size s) {
-    final w = s.width, h = s.height;
-    return Path()
-      ..moveTo(0, 0)
-      ..lineTo(w, 0)
-      ..cubicTo(w * 0.89, h * 0.10, w * 0.88, h * 0.30, w * 0.91, h * 0.50)
-      ..cubicTo(w * 0.94, h * 0.68, w * 1.0, h * 0.82, w * 0.88, h)
-      ..lineTo(0, h)
-      ..close();
-  }
-
-  @override
-  bool shouldReclip(covariant CustomClipper<Path> old) => false;
-}
 
 class _Logo extends StatelessWidget {
-  const _Logo();
+  final bool compact;
+  const _Logo({this.compact = false});
 
   @override
   Widget build(BuildContext context) {
+    final box = compact ? 52.0 : 64.0;
     return Row(
       mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.end,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Image.asset(
-          'assets/images/login_bg_v2.jpg',
-          width: 88,
-          height: 70,
-          fit: BoxFit.contain,
+        SizedBox(
+          width: box,
+          height: box,
+          child: Image.asset(
+            'assets/images/agremate_logo_1.png',
+            fit: BoxFit.contain,
+          ),
         ),
-        const SizedBox(width: 8),
+        SizedBox(width: compact ? 10 : 14),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Agremate', style: _p(38, w: FontWeight.w700, color:AppColors.navy, height: 1)),
-            const SizedBox(height: 6),
-            Text('Rent • Manage • Grow', style: _p(14, w: FontWeight.w500, color:AppColors.navy)),
+            Text(
+              'Agremate',
+              style: _p(compact ? 22 : 30, w: FontWeight.w700, color: AppColors.navy, height: 1),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Rent • Manage • Grow',
+              style: _p(compact ? 12 : 13, w: FontWeight.w500, color: AppColors.navy),
+            ),
           ],
         ),
       ],
@@ -1234,29 +1110,32 @@ class _Feature extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 96,
+      width: 110,
       child: Column(
         children: [
           Container(
-            width: 68,
-            height: 68,
+            width: 72,
+            height: 64,
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.75),
-              borderRadius: BorderRadius.circular(20),
+              color: Colors.white.withValues(alpha: 0.82),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.9)),
               boxShadow: [
                 BoxShadow(
-                  color: AppColors.royalBlue.withValues(alpha: 0.18),
-                  blurRadius: 20,
-                  offset: const Offset(0, 8),
+                  color: AppColors.royalBlue.withValues(alpha: 0.12),
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
                 ),
               ],
             ),
             child: Icon(icon, size: 34, color: AppColors.royalBlue),
           ),
-          const SizedBox(height: 8),
-          Text(label,
-              textAlign: TextAlign.center,
-              style: _p(13, w: FontWeight.w500, color:AppColors.navy, height: 1.25)),
+          const SizedBox(height: 12),
+          Text(
+            label,
+            textAlign: TextAlign.center,
+            style: _p(13, w: FontWeight.w500, color: AppColors.navy, height: 1.3),
+          ),
         ],
       ),
     );
@@ -1289,7 +1168,7 @@ class _MobileFeatureItem extends StatelessWidget {
           ),
           child: Icon(icon, size: 32, color: AppColors.royalBlue),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 12),
         Text(
           label,
           textAlign: TextAlign.center,
@@ -1300,135 +1179,69 @@ class _MobileFeatureItem extends StatelessWidget {
   }
 }
 
-class _MobileHouseScene extends StatelessWidget {
-  const _MobileHouseScene();
+
+class _LoginCardLogo extends StatelessWidget {
+  final double size;
+  const _LoginCardLogo({this.size = 58});
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 195,
-      width: double.infinity,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          ShaderMask(
-            blendMode: BlendMode.dstIn,
-            shaderCallback: (r) => const LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Colors.transparent, Colors.white],
-              stops: [0.0, 0.24],
-            ).createShader(r),
-            child: Image.asset(
-              'assets/images/house.jpg',
-              fit: BoxFit.cover,
-              alignment: Alignment.center,
-            ),
-          ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: 65,
-            child: CustomPaint(painter: _WavePainter()),
-          ),
-        ],
+      width: size,
+      height: size,
+      child: Image.asset(
+        'assets/images/agremate_logo_1.png',
+        fit: BoxFit.contain,
       ),
     );
   }
 }
 
-class _SkylinePainter extends CustomPainter {
-  const _SkylinePainter();
+class _CardSkyline extends StatelessWidget {
+  const _CardSkyline();
+
+  @override
+  Widget build(BuildContext context) {
+    return const SizedBox(
+      height: 42,
+      width: double.infinity,
+      child: CustomPaint(painter: _CardSkylinePainter()),
+    );
+  }
+}
+
+class _CardSkylinePainter extends CustomPainter {
+  const _CardSkylinePainter();
 
   @override
   void paint(Canvas canvas, Size s) {
-    final w = s.width;
-    final h = s.height;
-
-    final buildingPaint = Paint()
-      ..color = const Color(0xFF7CB8F8).withValues(alpha: 0.5)
-      ..style = PaintingStyle.fill;
-
-    final buildingPaintDark = Paint()
-      ..color = const Color(0xFF5BA4F5).withValues(alpha: 0.55)
-      ..style = PaintingStyle.fill;
-
-    final treePaint = Paint()
-      ..color = const Color(0xFF58A0F5).withValues(alpha: 0.6)
-      ..style = PaintingStyle.fill;
-
-    final windowPaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.75)
-      ..style = PaintingStyle.fill;
-
-    final buildings = [
-      [0.02, 0.045, 0.50, 0],
-      [0.08, 0.055, 0.85, 1],
-      [0.15, 0.045, 0.40, 0],
-      [0.21, 0.060, 0.70, 1],
-      [0.29, 0.045, 0.55, 0],
-      [0.35, 0.065, 0.92, 1],
-      [0.43, 0.050, 0.50, 0],
-      [0.50, 0.065, 0.78, 1],
-      [0.58, 0.048, 0.60, 0],
-      [0.64, 0.065, 0.95, 1],
-      [0.72, 0.048, 0.45, 0],
-      [0.78, 0.065, 0.75, 1],
-      [0.86, 0.050, 0.55, 0],
-      [0.92, 0.055, 0.40, 0],
+    final fill = Paint()..color = const Color(0xFFD7E8FA);
+    final bars = [
+      [0.02, 0.08, 0.45],
+      [0.11, 0.06, 0.7],
+      [0.18, 0.09, 0.4],
+      [0.28, 0.07, 0.85],
+      [0.36, 0.08, 0.55],
+      [0.45, 0.1, 0.95],
+      [0.56, 0.07, 0.5],
+      [0.64, 0.09, 0.75],
+      [0.74, 0.06, 0.42],
+      [0.81, 0.08, 0.68],
+      [0.90, 0.07, 0.5],
     ];
-
-    for (int i = 0; i < buildings.length; i++) {
-      final b = buildings[i];
-      final bx = (b[0] as double) * w;
-      final bw = (b[1] as double) * w;
-      final bh = (b[2] as double) * h;
-      final by = h - bh;
-
-      final paint = i % 2 == 0 ? buildingPaint : buildingPaintDark;
+    for (final b in bars) {
+      final bh = s.height * b[2];
       canvas.drawRRect(
-        RRect.fromRectAndCorners(
-          Rect.fromLTWH(bx, by, bw, bh),
-          topLeft: const Radius.circular(2),
-          topRight: const Radius.circular(2),
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(s.width * b[0], s.height - bh, s.width * b[1], bh),
+          const Radius.circular(2),
         ),
-        paint,
+        fill,
       );
-
-      if (b[3] == 1 && bh > 16) {
-        final winW = math.max(1.8, bw * 0.18);
-        final winH = math.max(2.0, bh * 0.08);
-        for (double wy = by + 4; wy < h - 4; wy += winH + 3) {
-          canvas.drawRect(
-            Rect.fromLTWH(bx + bw * 0.22, wy, winW, winH),
-            windowPaint,
-          );
-          canvas.drawRect(
-            Rect.fromLTWH(bx + bw * 0.58, wy, winW, winH),
-            windowPaint,
-          );
-        }
-      }
-    }
-
-    final treeX = [
-      0.065,
-      0.19,
-      0.275,
-      0.415,
-      0.485,
-      0.565,
-      0.705,
-      0.765,
-      0.845,
-      0.905
-    ];
-    for (final tx in treeX) {
-      canvas.drawCircle(Offset(tx * w, h - 5), 4.5, treePaint);
     }
   }
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
+

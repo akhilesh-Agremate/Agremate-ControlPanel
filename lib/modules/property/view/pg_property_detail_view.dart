@@ -78,11 +78,13 @@ class _PgPropertyDetailViewState extends State<PgPropertyDetailView> {
         );
       }
 
-      final statusBadge = StatusBadge.forProperty(
-        pg?.status != null && pg!.status.trim().isNotEmpty
-            ? PropertyModel.parseStatus(pg.status)
-            : widget.property.status,
-      );
+      final statusBadge = widget.property.deleteConfirmationPending
+          ? StatusBadge.pendingConfirmation()
+          : StatusBadge.forProperty(
+              pg?.status != null && pg!.status.trim().isNotEmpty
+                  ? PropertyModel.parseStatus(pg.status)
+                  : widget.property.status,
+            );
 
       return Stack(
         children: [
@@ -145,12 +147,70 @@ class _PgPropertyDetailViewState extends State<PgPropertyDetailView> {
                   ),
                   const Spacer(),
                   if (_controller.openDocName.value == null) ...[
+                    if (Get.isRegistered<AuthController>() &&
+                        Get.find<AuthController>().canSetHotDeal)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text(
+                            'Hot Deal',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.textPrimary,
+                            ),
+                          ),
+                          Switch(
+                            value: widget.property.isHotDeal,
+                            onChanged: (v) =>
+                                pc.setHotDeal(widget.property, v),
+                            activeThumbColor: AppTheme.brandWhite,
+                            activeTrackColor: AppTheme.brandSteelBlue,
+                          ),
+                        ],
+                      ),
+                    if (widget.property.isHotDeal)
+                      Container(
+                        margin: const EdgeInsets.only(right: 8),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFE8EE),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: const Color(0xFFF5B5C4)),
+                        ),
+                        child: const Text(
+                          'Hot Deal',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFFC2185B),
+                          ),
+                        ),
+                      ),
                     IconButton(
                       onPressed: _controller.refreshProperty,
                       icon: const Icon(Icons.refresh_rounded, size: 20),
                       tooltip: 'Refresh',
                     ),
                     const SizedBox(width: 8),
+                    if (Get.isRegistered<AuthController>() &&
+                        Get.find<AuthController>().isSuperAdmin &&
+                        (widget.property.isDeleted || widget.property.isArchived)) ...[
+                      OutlinedButton.icon(
+                        onPressed: () => Get.find<PropertyController>()
+                            .restoreProperty(widget.property.id),
+                        icon: const Icon(Icons.restore_rounded, size: 16),
+                        label: const Text('Restore', style: TextStyle(fontSize: 14)),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppTheme.brandSteelBlue,
+                          side: const BorderSide(color: AppTheme.brandSteelBlue),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                    ],
                     if (_controller.canEdit) ...[
                       OutlinedButton.icon(
                         onPressed: _controller.startEdit,
@@ -374,19 +434,19 @@ class _PgPropertyDetailViewState extends State<PgPropertyDetailView> {
                         child: Stack(
                           children: [
                             Container(
-                              width: 52,
-                              margin: const EdgeInsets.only(right: 8),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                  color: isSelected ? AppTheme.accentBlue : Colors.black12,
-                                  width: isSelected ? 2 : 1,
-                                ),
-                                image: DecorationImage(
-                                  image: NetworkImage(photoPaths[index]),
-                                  fit: BoxFit.cover,
-                                ),
-                              ),
+                          width: 52,
+                          margin: const EdgeInsets.only(right: 8),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: isSelected ? AppTheme.accentBlue : Colors.black12,
+                              width: isSelected ? 2 : 1,
+                            ),
+                            image: DecorationImage(
+                              image: NetworkImage(photoPaths[index]),
+                              fit: BoxFit.cover,
+                            ),
+                          ),
                             ),
                             if (isCover)
                               Positioned(
@@ -591,7 +651,6 @@ class _PgPropertyDetailViewState extends State<PgPropertyDetailView> {
   AuthController? get _auth =>
       Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
 
-  /// Only Super Admin and Landlord can open the tenant list.
   bool get _canViewTenants {
     final a = _auth;
     return a != null && (a.isSuperAdmin || a.isLandlord);
@@ -1132,10 +1191,10 @@ class _PgPropertyDetailViewState extends State<PgPropertyDetailView> {
   }
   Widget _buildLandlordCard(PgPropertyDetailData pg) {
     final landlord = pg.landlord;
-    final name = landlord?.name.isNotEmpty == true ? landlord!.name : 'N/A';
-    final phone = landlord?.phone.isNotEmpty == true ? landlord!.phone : 'N/A';
-    final email = landlord?.email.isNotEmpty == true ? landlord!.email : 'N/A';
-    final addr = landlord?.address.isNotEmpty == true ? landlord!.address : 'N/A';
+    final name = _kept(landlord?.name);
+    final phone = _kept(landlord?.phone);
+    final email = _kept(landlord?.email);
+    final addr = _kept(landlord?.address);
 
     return Container(
       width: double.infinity,
@@ -1179,32 +1238,48 @@ class _PgPropertyDetailViewState extends State<PgPropertyDetailView> {
                         letterSpacing: 0.8,
                       ),
                     ),
-                    Text(
-                      name,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16,
-                        color: Colors.black87,
+                    if (name.isNotEmpty)
+                      Text(
+                        name,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                          color: Colors.black87,
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          const Divider(height: 1, color: Colors.black12),
-          const SizedBox(height: 12),
-          _buildContactInfoRow(Icons.phone_rounded, phone),
-          const SizedBox(height: 8),
-          _buildContactInfoRow(Icons.email_rounded, email),
-          if (addr.isNotEmpty && addr != 'N/A') ...[
-            const SizedBox(height: 8),
+          if (phone.isNotEmpty || email.isNotEmpty || addr.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            const Divider(height: 1, color: Colors.black12),
+            const SizedBox(height: 12),
+          ],
+          if (phone.isNotEmpty) _buildContactInfoRow(Icons.phone_rounded, phone),
+          if (phone.isNotEmpty && email.isNotEmpty) const SizedBox(height: 8),
+          if (email.isNotEmpty) _buildContactInfoRow(Icons.email_rounded, email),
+          if (addr.isNotEmpty) ...[
+            if (phone.isNotEmpty || email.isNotEmpty) const SizedBox(height: 8),
             _buildContactInfoRow(Icons.location_on_rounded, addr),
           ],
         ],
       ),
     );
+  }
+
+  String _kept(String? value) {
+    final text = (value ?? '').trim();
+    final key = text.toLowerCase();
+    if (text.isEmpty ||
+        key == 'n/a' ||
+        key == 'null' ||
+        key == '-' ||
+        key == '—') {
+      return '';
+    }
+    return text;
   }
 
   Widget _buildContactInfoRow(IconData icon, String text) {
@@ -1592,7 +1667,6 @@ class _PgFloorBedDetailsDialogState extends State<_PgFloorBedDetailsDialog> {
     return myEmail.isNotEmpty && myEmail == bedEmail;
   }
 
-  /// Super Admin and Landlord see every tenant; a tenant sees only their own bed.
   bool _canSeeTenant(PgBed bed) {
     final a = _auth;
     if (a == null) return false;

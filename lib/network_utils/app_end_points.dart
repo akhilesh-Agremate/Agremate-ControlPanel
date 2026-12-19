@@ -16,20 +16,22 @@ class AppEndpoints {
   static const propertyTypes = "/Property/types";
   static const updateOwnerProperty = "/Property/";
   static const String adminDashboardOverview = "/AdminDashboard/overview";
+  static const String adminDashboardContactUnlocks =
+      "/AdminDashboard/contact-unlocks";
   static const String adminDashboardRentCollections =
       "/AdminDashboard/rent-collections";
   static const String adminDashboardPendingPayments =
       "/AdminDashboard/pending-payments";
   static const String adminDashboardProperties = "/AdminDashboard/properties";
+  static String adminDashboardPropertyHotDeal(String id) =>
+      "/AdminDashboard/properties/$id/hot-deal";
+  static String adminDashboardPropertyDeleteRequestStatus(String id) =>
+      "/AdminDashboard/properties/$id/delete-request-status";
   static const String adminDashboardPropertyStats =
       "/AdminDashboard/properties/stats";
   static const String adminDashboardServices = "/AdminDashboard/services";
   static const String adminDashboardRecentActivity =
       "/AdminDashboard/recent-activity";
-  static const String adminDashboardSubscriptions =
-      "/AdminDashboard/subscriptions";
-  static const String adminDashboardExpiredSubscriptions =
-      "/AdminDashboard/subscriptions/expired";
 
   static const userForgotPassword = "/User/forgot-password";
   static const amenitiesList = "/Amenities/amenities";
@@ -53,6 +55,7 @@ class AppEndpoints {
   static const String amenities  = '/Amenities';
   static const String config = '/Config';
   static const String financeOverview = '/AdminDashboard/finance/overview';
+  static const String financeTransactions = '/AdminDashboard/finance/transactions';
   static const String financeProperties = '/AdminDashboard/finance/properties';
   static String financePropertyDetail(String id) =>
       '/AdminDashboard/finance/properties/$id';
@@ -88,5 +91,7 @@ class AppEndpoints {
   static String supportTicketReopen(String id) => '/support-tickets/$id/reopen';
   static String supportTicketRating(String id) => '/support-tickets/$id/rating';
   static const String bhkTypes = "/Property/bhk-types";
+  static const String superAdminPeople = '/super-admin/people';
+  static const String rolePermissions = '/AdminDashboard/role-permissions';
 }
 

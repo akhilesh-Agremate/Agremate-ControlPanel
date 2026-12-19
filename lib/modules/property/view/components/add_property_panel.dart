@@ -158,6 +158,15 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
   final landlordNameC = TextEditingController();
   final landlordPhoneC = TextEditingController();
   final landlordEmailC = TextEditingController();
+  final landlordSearchC = TextEditingController();
+  bool _registeredLandlord = true;
+  bool _landlordPicked = false;
+  Timer? _landlordSearchTimer;
+  int _landlordSearchSeq = 0;
+  bool _landlordSearching = false;
+  bool _fillingLandlord = false;
+  String _landlordSearchError = '';
+  List<Map<String, String>> _landlordHits = [];
   final Set<String> selectedFeatures = {};
   int? bedrooms, bathrooms, kitchens, builtYear;
   final Set<String> selectedAmenityIds = {};
@@ -172,6 +181,7 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
   static const int _maxDocs = 5;
   static const int _maxAtOnce = 10;
 
+  bool isHotDeal = false;
   bool _defaultAmenitiesSet = false;
   bool _submitting = false;
   final List<Map<String, dynamic>> _added = [];
@@ -182,6 +192,10 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
   static const _draftKey = 'agremate_create_property_draft';
 
   bool get _isEdit => widget.initial != null;
+  bool get _canSetHotDeal {
+    if (!Get.isRegistered<AuthController>()) return false;
+    return Get.find<AuthController>().canSetHotDeal;
+  }
   final List<String> existingPhotoUrls = [];
   final List<String> existingPhotoIds = [];
   int coverIndex = 0;
@@ -189,7 +203,15 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
   bool get _showLandlordSection {
     final auth =
         Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
-    return auth != null && auth.isSuperAdmin;
+    if (auth == null) return false;
+    if (auth.isSuperAdmin) return true;
+    if (_isEdit) return false;
+    final role = auth.role.value
+        .replaceAll(' ', '')
+        .replaceAll('-', '')
+        .replaceAll('_', '')
+        .toLowerCase();
+    return role == 'sales' || role.contains('sales');
   }
 
   @override
@@ -690,6 +712,212 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
     return d.length > 10 ? d.substring(d.length - 10) : d;
   }
 
+  void _setLandlordMode(bool registered) {
+    _landlordSearchTimer?.cancel();
+    setState(() {
+      _registeredLandlord = registered;
+      _landlordPicked = false;
+      _landlordHits = [];
+      _landlordSearching = false;
+      _landlordSearchError = '';
+      landlordSearchC.clear();
+      if (registered) {
+        landlordNameC.clear();
+        landlordPhoneC.clear();
+        landlordEmailC.clear();
+      }
+    });
+  }
+
+  void _onRegisteredLandlordTyped(String query) {
+    if (!_registeredLandlord || _isEdit || _fillingLandlord) return;
+    _landlordSearchTimer?.cancel();
+    if (_landlordPicked) {
+      _landlordPicked = false;
+      landlordNameC.clear();
+      landlordPhoneC.clear();
+      landlordEmailC.clear();
+    }
+    final q = query.trim();
+    if (q.length < 2) {
+      if (_landlordHits.isNotEmpty || _landlordSearching) {
+        setState(() {
+          _landlordHits = [];
+          _landlordSearching = false;
+          _landlordSearchError = '';
+        });
+      }
+      return;
+    }
+    _landlordSearchTimer = Timer(const Duration(milliseconds: 400), () {
+      _searchRegisteredLandlords(q);
+    });
+  }
+
+  Future<void> _searchRegisteredLandlords(String query) async {
+    final seq = ++_landlordSearchSeq;
+    setState(() {
+      _landlordSearching = true;
+      _landlordSearchError = '';
+    });
+    try {
+      final hits = await _pc.searchRegisteredLandlords(query);
+      if (!mounted || seq != _landlordSearchSeq) return;
+      setState(() {
+        _landlordHits = hits;
+        _landlordSearching = false;
+        _landlordSearchError = hits.isEmpty ? 'No landlords found' : '';
+      });
+    } catch (e) {
+      if (!mounted || seq != _landlordSearchSeq) return;
+      setState(() {
+        _landlordHits = [];
+        _landlordSearching = false;
+        _landlordSearchError = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  void _pickRegisteredLandlord(Map<String, String> hit) {
+    _landlordSearchTimer?.cancel();
+    _fillingLandlord = true;
+    landlordNameC.text = (hit['name'] ?? '').trim();
+    landlordPhoneC.text = _tenDigits(hit['phone']);
+    landlordEmailC.text = (hit['email'] ?? '').trim();
+    landlordSearchC.clear();
+    setState(() {
+      _landlordPicked = true;
+      _landlordHits = [];
+      _landlordSearching = false;
+      _landlordSearchError = '';
+    });
+    _fillingLandlord = false;
+  }
+
+  void _changeLandlord() {
+    _landlordSearchTimer?.cancel();
+    setState(() {
+      _landlordPicked = false;
+      _landlordHits = [];
+      _landlordSearching = false;
+      _landlordSearchError = '';
+      landlordSearchC.clear();
+      landlordNameC.clear();
+      landlordPhoneC.clear();
+      landlordEmailC.clear();
+    });
+  }
+
+  Widget _changeLandlordAction() {
+    return TextButton(
+      onPressed: _changeLandlord,
+      style: TextButton.styleFrom(
+        foregroundColor: AppColors.primaryBlue,
+        padding: EdgeInsets.zero,
+        minimumSize: const Size(0, 28),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      child: const Text(
+        'Change landlord',
+        style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+      ),
+    );
+  }
+
+  Widget _landlordSuggestionList() {
+    if (!_registeredLandlord) return const SizedBox.shrink();
+    if (_landlordSearching) {
+      return const Padding(
+        padding: EdgeInsets.only(top: 10),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: SizedBox(
+            width: 18,
+            height: 18,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      );
+    }
+    if (_landlordSearchError.isNotEmpty) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Text(
+          _landlordSearchError,
+          style: TextStyle(
+            fontSize: 12,
+            color: _landlordSearchError == 'No landlords found'
+                ? AppColors.textGrey
+                : const Color(0xFFB42318),
+          ),
+        ),
+      );
+    }
+    if (_landlordHits.isEmpty) return const SizedBox.shrink();
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      constraints: const BoxConstraints(maxHeight: 220),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFEDF1F7)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.06),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: ListView.separated(
+        shrinkWrap: true,
+        padding: EdgeInsets.zero,
+        itemCount: _landlordHits.length,
+        separatorBuilder: (_, __) =>
+            const Divider(height: 1, color: Color(0xFFF1F5F9)),
+        itemBuilder: (context, i) {
+          final hit = _landlordHits[i];
+          final phone = _tenDigits(hit['phone']);
+          final email = (hit['email'] ?? '').trim();
+          final sub = [
+            if (phone.isNotEmpty) '+91 $phone',
+            if (email.isNotEmpty) email,
+          ].join('  ·  ');
+          return InkWell(
+            onTap: () => _pickRegisteredLandlord(hit),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    (hit['name'] ?? '').trim().isEmpty
+                        ? 'Landlord'
+                        : hit['name']!.trim(),
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (sub.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      sub,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textGrey,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   num? _numOrNull(dynamic v) {
     if (v == null) return null;
     if (v is num) return v;
@@ -720,15 +948,15 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
     final raw = p.rawJson;
     final place =
         raw['placeDetails'] is Map
-            ? Map<String, dynamic>.from(raw['placeDetails'])
-            : <String, dynamic>{};
+        ? Map<String, dynamic>.from(raw['placeDetails'])
+        : <String, dynamic>{};
 
     nameC.text = p.name;
     descC.text = p.description ?? raw['description']?.toString() ?? '';
     addressC.text =
         p.address.address.isNotEmpty
-            ? p.address.address
-            : (place['address'] ?? raw['address'] ?? '').toString();
+        ? p.address.address
+        : (place['address'] ?? raw['address'] ?? '').toString();
     if (p.address.latitude != 0) {
       latitude = p.address.latitude;
     } else {
@@ -751,11 +979,11 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
 
     final landlordObj =
         raw['landlord'] is Map
-            ? Map<String, dynamic>.from(raw['landlord'])
-            : <String, dynamic>{};
+        ? Map<String, dynamic>.from(raw['landlord'])
+        : <String, dynamic>{};
     final lName =
         (p.landlordName.isNotEmpty && p.landlordName != 'N/A')
-            ? p.landlordName
+        ? p.landlordName
             : (landlordObj['name'] ??
                     raw['landlordName'] ??
                     raw['ownerName'] ??
@@ -765,33 +993,34 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
 
     final lPhone =
         (p.landlordPhone != null && p.landlordPhone!.isNotEmpty)
-            ? p.landlordPhone
-            : (landlordObj['phoneNumber'] ??
-                    landlordObj['phone'] ??
-                    landlordObj['mobile'] ??
-                    landlordObj['contactNumber'] ??
-                    raw['landlordPhoneNumber'] ??
-                    raw['landlordPhone'] ??
-                    raw['landlordContactNumber'] ??
-                    raw['phone'] ??
+        ? p.landlordPhone
+        : (landlordObj['phoneNumber'] ??
+            landlordObj['phone'] ??
+            landlordObj['mobile'] ??
+            landlordObj['contactNumber'] ??
+            raw['landlordPhoneNumber'] ??
+            raw['landlordPhone'] ??
+            raw['landlordContactNumber'] ??
+            raw['phone'] ??
                     raw['phoneNumber'])
                 ?.toString();
     landlordPhoneC.text = _tenDigits(lPhone);
 
     final lEmail =
         (p.landlordEmail != null && p.landlordEmail!.isNotEmpty)
-            ? p.landlordEmail
-            : (landlordObj['email'] ??
-                    raw['landlordEmail'] ??
-                    raw['ownerEmail'] ??
+        ? p.landlordEmail
+        : (landlordObj['email'] ??
+            raw['landlordEmail'] ??
+            raw['ownerEmail'] ??
                     raw['email'])
                 ?.toString();
     landlordEmailC.text = (lEmail ?? '').trim();
+    isHotDeal = p.isHotDeal;
 
     final featuresMap =
         raw['features'] is Map
-            ? Map<String, dynamic>.from(raw['features'])
-            : <String, dynamic>{};
+        ? Map<String, dynamic>.from(raw['features'])
+        : <String, dynamic>{};
     carpetC.text = _fmtArea(
       _numOrNull(featuresMap['carpetArea'] ?? raw['carpetArea']),
     );
@@ -800,7 +1029,7 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
     );
     final bedCount =
         p.bedrooms > 0
-            ? p.bedrooms
+        ? p.bedrooms
             : ((raw['bedrooms'] ?? featuresMap['bedrooms']) as num?)?.toInt() ??
                 0;
     if (bedCount > 0) {
@@ -809,7 +1038,7 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
     }
     final bathCount =
         p.bathrooms > 0
-            ? p.bathrooms
+        ? p.bathrooms
             : ((raw['bathrooms'] ?? featuresMap['bathrooms']) as num?)
                     ?.toInt() ??
                 0;
@@ -819,7 +1048,7 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
     }
     final kCount =
         p.kitchen > 0
-            ? p.kitchen
+        ? p.kitchen
             : ((raw['kitchen'] ?? raw['kitchens'] ?? featuresMap['kitchens'])
                         as num?)
                     ?.toInt() ??
@@ -830,7 +1059,7 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
     }
     final bYear =
         p.builtYear > 0
-            ? p.builtYear
+        ? p.builtYear
             : ((raw['builtYear'] ??
                             raw['builtInYear'] ??
                             featuresMap['builtYear'])
@@ -844,14 +1073,14 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
 
     final advVal =
         p.advanceAmount > 0
-            ? p.advanceAmount
-            : (raw['advance'] as num?)?.toDouble() ?? 0.0;
+        ? p.advanceAmount
+        : (raw['advance'] as num?)?.toDouble() ?? 0.0;
     advanceC.text = _fmtAmount(advVal);
 
     final rentVal =
         p.rentAmount > 0
-            ? p.rentAmount
-            : (raw['rent'] as num?)?.toDouble() ?? 0.0;
+        ? p.rentAmount
+        : (raw['rent'] as num?)?.toDouble() ?? 0.0;
     rentC.text = _fmtAmount(rentVal);
 
     final d = (raw['rentPaymentDate'] as num?)?.toInt();
@@ -859,11 +1088,11 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
 
     final tenantObj =
         raw['tenant'] is Map
-            ? Map<String, dynamic>.from(raw['tenant'])
-            : <String, dynamic>{};
+        ? Map<String, dynamic>.from(raw['tenant'])
+        : <String, dynamic>{};
     final tName =
         (p.primaryTenantName != null && p.primaryTenantName!.isNotEmpty)
-            ? p.primaryTenantName!
+        ? p.primaryTenantName!
             : (tenantObj['name'] ??
                     raw['tenantName'] ??
                     raw['primaryTenantName'] ??
@@ -874,21 +1103,21 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
 
     final tPhone =
         (p.primaryTenantPhone != null && p.primaryTenantPhone!.isNotEmpty)
-            ? p.primaryTenantPhone
-            : (tenantObj['phoneNumber'] ??
-                    tenantObj['phone'] ??
-                    tenantObj['mobile'] ??
-                    raw['tenantPhoneNumber'] ??
-                    raw['primaryTenantPhone'] ??
+        ? p.primaryTenantPhone
+        : (tenantObj['phoneNumber'] ??
+            tenantObj['phone'] ??
+            tenantObj['mobile'] ??
+            raw['tenantPhoneNumber'] ??
+            raw['primaryTenantPhone'] ??
                     raw['tenantPhone'])
                 ?.toString();
     tenantPhoneC.text = _tenDigits(tPhone);
 
     final tEmail =
         (p.primaryTenantEmail != null && p.primaryTenantEmail!.isNotEmpty)
-            ? p.primaryTenantEmail
-            : (tenantObj['email'] ??
-                    raw['tenantEmail'] ??
+        ? p.primaryTenantEmail
+        : (tenantObj['email'] ??
+            raw['tenantEmail'] ??
                     raw['primaryTenantEmail'])
                 ?.toString();
     tenantEmailC.text = (tEmail ?? '').trim();
@@ -928,9 +1157,9 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
           if (!existingPhotoUrls.contains(u)) {
             existingPhotoUrls.add(u);
             existingPhotoIds.add('');
-          }
         }
       }
+    }
     }
     if (p.imageUrl != null &&
         p.imageUrl!.isNotEmpty &&
@@ -945,8 +1174,8 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
     existingDocs.clear();
     final rawDocs =
         p.documents.isNotEmpty
-            ? p.documents
-            : (raw['documents'] as List? ?? []);
+        ? p.documents
+        : (raw['documents'] as List? ?? []);
     for (final doc in rawDocs) {
       if (doc is Map) {
         existingDocs.add(Map<String, dynamic>.from(doc));
@@ -1008,7 +1237,7 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
                   .toLowerCase();
           final matches = widget.amenityOptions.where(
             (a) =>
-                (id.isNotEmpty && a.id == id) ||
+              (id.isNotEmpty && a.id == id) ||
                 (name.isNotEmpty && a.name.trim().toLowerCase() == name),
           );
           for (final m in matches) {
@@ -1032,7 +1261,7 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
       final name = (item['name'] ?? '').trim().toLowerCase();
       final matches = widget.amenityOptions.where(
         (a) =>
-            (id.isNotEmpty && a.id == id) ||
+          (id.isNotEmpty && a.id == id) ||
             (name.isNotEmpty && a.name.trim().toLowerCase() == name),
       );
       for (final a in matches) {
@@ -1041,13 +1270,13 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
           r'^(.*?) - (.*?)(?:\. (.*))?$',
         ).firstMatch(item['details'] ?? '');
         if (m != null && a.isPool) {
-          poolFromC.text = m.group(1)!.trim();
-          poolToC.text = m.group(2)!.trim();
-          poolCommentC.text = m.group(3) ?? '';
+            poolFromC.text = m.group(1)!.trim();
+            poolToC.text = m.group(2)!.trim();
+            poolCommentC.text = m.group(3) ?? '';
         } else if (m != null && a.isGym) {
-          gymFromC.text = m.group(1)!.trim();
-          gymToC.text = m.group(2)!.trim();
-          gymCommentC.text = m.group(3) ?? '';
+            gymFromC.text = m.group(1)!.trim();
+            gymToC.text = m.group(2)!.trim();
+            gymCommentC.text = m.group(3) ?? '';
         }
       }
     }
@@ -1065,18 +1294,18 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
               r'^(.*?) - (.*?)(?:\. (.*))?$',
             ).firstMatch(details);
             if (m != null) {
-              poolFromC.text = m.group(1)!.trim();
-              poolToC.text = m.group(2)!.trim();
-              poolCommentC.text = m.group(3) ?? '';
+                poolFromC.text = m.group(1)!.trim();
+                poolToC.text = m.group(2)!.trim();
+                poolCommentC.text = m.group(3) ?? '';
             }
           } else if (a != null && a.isGym && details.isNotEmpty) {
             final m = RegExp(
               r'^(.*?) - (.*?)(?:\. (.*))?$',
             ).firstMatch(details);
             if (m != null) {
-              gymFromC.text = m.group(1)!.trim();
-              gymToC.text = m.group(2)!.trim();
-              gymCommentC.text = m.group(3) ?? '';
+                gymFromC.text = m.group(1)!.trim();
+                gymToC.text = m.group(2)!.trim();
+                gymCommentC.text = m.group(3) ?? '';
             }
           }
         }
@@ -1086,8 +1315,8 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
 
   List<AmenityModel> get _selectedAmenities =>
       widget.amenityOptions
-          .where((a) => selectedAmenityIds.contains(a.id))
-          .toList();
+      .where((a) => selectedAmenityIds.contains(a.id))
+      .toList();
 
   void _bindDescription() {
     nameC.addListener(_scheduleDescription);
@@ -1188,6 +1417,7 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
   void dispose() {
     if (!_isEdit && !_draftCleared) _saveDraft();
     _descTimer?.cancel();
+    _landlordSearchTimer?.cancel();
     for (final c in [
       nameC,
       descC,
@@ -1213,6 +1443,7 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
       landlordNameC,
       landlordPhoneC,
       landlordEmailC,
+      landlordSearchC,
     ]) {
       c.dispose();
     }
@@ -1243,40 +1474,40 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
     return Stack(
       children: [
         ColoredBox(
-          color: const Color(0xFFF8FAFD),
-          child: Column(
-            children: [
-              _header(),
+      color: const Color(0xFFF8FAFD),
+      child: Column(
+        children: [
+          _header(),
               const Divider(height: 1, color: AppColors.inputBorder),
-              Expanded(
-                child: SingleChildScrollView(
+          Expanded(
+            child: SingleChildScrollView(
                   padding: EdgeInsets.all(
                     Responsive.isMobile(context) ? 14 : 28,
                   ),
-                  child: Form(
-                    key: _formKey,
-                    child: LayoutBuilder(
-                      builder: (context, c) {
-                        final left = _leftColumn();
-                        final right = _rightColumn();
-                        if (c.maxWidth < 900) {
-                          return Column(children: [...left, ...right]);
-                        }
-                        return Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(child: Column(children: left)),
-                            const SizedBox(width: 24),
-                            Expanded(child: Column(children: right)),
-                          ],
-                        );
-                      },
-                    ),
-                  ),
+              child: Form(
+                key: _formKey,
+                child: LayoutBuilder(
+                  builder: (context, c) {
+                    final left = _leftColumn();
+                    final right = _rightColumn();
+                    if (c.maxWidth < 900) {
+                      return Column(children: [...left, ...right]);
+                    }
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: Column(children: left)),
+                        const SizedBox(width: 24),
+                        Expanded(child: Column(children: right)),
+                      ],
+                    );
+                  },
                 ),
               ),
-            ],
+            ),
           ),
+        ],
+      ),
         ),
         if ((_reading || _submitting) &&
             !photos.any((f) => f.uploading) &&
@@ -1347,19 +1578,19 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
         padding: EdgeInsets.symmetric(
           horizontal: mobile ? 22 : 32,
           vertical: mobile ? 12 : 14,
-        ),
+      ),
       ),
       child:
           _submitting
-              ? const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: Colors.white,
-                ),
-              )
-              : Text(_isEdit ? 'Update' : 'Create'),
+          ? const SizedBox(
+        width: 18,
+        height: 18,
+        child: CircularProgressIndicator(
+          strokeWidth: 2,
+          color: Colors.white,
+        ),
+      )
+          : Text(_isEdit ? 'Update' : 'Create'),
     );
 
     final title = Text(
@@ -1377,24 +1608,24 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
       ),
       child:
           mobile
-              ? Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
+          ? Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
                   Row(
                     children: [
-                      IconButton(
+            IconButton(
                         onPressed: _goBack,
                         icon: const Icon(
                           Icons.arrow_back_ios_new_rounded,
                           size: 20,
                         ),
-                      ),
-                      Expanded(child: title),
+            ),
+            Expanded(child: title),
                     ],
                   ),
-                  const SizedBox(height: 6),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
+          const SizedBox(height: 6),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
                     child: Wrap(
                       alignment: WrapAlignment.end,
                       spacing: 10,
@@ -1405,21 +1636,21 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
                         cancelBtn,
                         submitBtn,
                       ],
-                    ),
-                  ),
-                ],
-              )
-              : Row(
-                children: [
-                  IconButton(
+            ),
+          ),
+        ],
+      )
+          : Row(
+        children: [
+          IconButton(
                     onPressed: _goBack,
                     icon: const Icon(
                       Icons.arrow_back_ios_new_rounded,
                       size: 20,
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(child: title),
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: title),
                   if (!_isEdit && _editingIndex != null) ...[
                     updateBtn,
                     const SizedBox(width: 12),
@@ -1428,11 +1659,11 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
                     addBtn,
                     const SizedBox(width: 12),
                   ],
-                  cancelBtn,
-                  const SizedBox(width: 12),
-                  submitBtn,
-                ],
-              ),
+          cancelBtn,
+          const SizedBox(width: 12),
+          submitBtn,
+        ],
+      ),
     );
   }
 
@@ -1831,6 +2062,7 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
         },
       'photos': List<PickedFile>.from(photos),
       'documents': List<PickedFile>.from(documents),
+      'isHotDeal': isHotDeal,
       'coverIndex': coverIndex,
       'existingImages': List<String>.from(existingPhotoUrls),
       'existingImageIds': List<String>.from(existingPhotoIds),
@@ -1900,11 +2132,36 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
         ),
       ),
     if (_showLandlordSection)
-      _card(
-        icon: Icons.person_pin_outlined,
-        title: 'Landlord Details',
-        child: Column(
-          children: [
+    _card(
+      icon: Icons.person_pin_outlined,
+      title: 'Landlord Details',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (!_isEdit) ...[
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Register new landlord',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF1E293B),
+                    ),
+                  ),
+                ),
+                Switch(
+                  value: !_registeredLandlord,
+                  activeColor: Colors.white,
+                  activeTrackColor: AppColors.primaryBlue,
+                  onChanged: (v) => _setLandlordMode(!v),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+          ],
+          if (_isEdit) ...[
             _field(
               _mark('Name'),
               'Name',
@@ -1941,9 +2198,98 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
                     : 'Enter a valid email';
               },
             ),
+          ] else if (!_registeredLandlord) ...[
+            _field(
+              _mark('Landlord name'),
+              'Landlord name',
+              landlordNameC,
+              validator: (v) => _required(v, 'Landlord name'),
+            ),
+            const SizedBox(height: 12),
+            _field(
+              _mark('Phone'),
+              'Phone number',
+              landlordPhoneC,
+              prefix: '+91 ',
+              keyboard: TextInputType.number,
+              formatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(10),
+              ],
+              validator: (v) {
+                final r = _required(v, 'Phone');
+                if (r != null) return r;
+                return v!.length == 10 ? null : 'Enter a 10-digit number';
+              },
+            ),
+            const SizedBox(height: 12),
+            _field(
+              'Email (optional)',
+              'Email',
+              landlordEmailC,
+              keyboard: TextInputType.emailAddress,
+              validator: (v) {
+                if (v == null || v.trim().isEmpty) return null;
+                return GetUtils.isEmail(v.trim())
+                    ? null
+                    : 'Enter a valid email';
+              },
+            ),
+          ] else if (!_landlordPicked) ...[
+            _field(
+              'Search landlords',
+              'Search by name or phone',
+              landlordSearchC,
+              onChanged: _onRegisteredLandlordTyped,
+              validator: (v) {
+                if (landlordNameC.text.trim().isEmpty ||
+                    landlordPhoneC.text.trim().length != 10) {
+                  return 'Select a registered landlord';
+                }
+                return null;
+              },
+            ),
+            _landlordSuggestionList(),
+          ] else ...[
+            _field(
+              'Landlord name',
+              'Landlord name',
+              landlordNameC,
+              readOnly: true,
+              labelTrailing: _changeLandlordAction(),
+              validator: (v) => _required(v, 'Landlord name'),
+            ),
+            const SizedBox(height: 12),
+            _field(
+              'Phone',
+              'Phone number',
+              landlordPhoneC,
+              prefix: '+91 ',
+              readOnly: true,
+              validator: (v) {
+                final r = _required(v, 'Phone');
+                if (r != null) return r;
+                return v!.length == 10 ? null : 'Enter a 10-digit number';
+              },
+            ),
+            const SizedBox(height: 12),
+            _field(
+              'Email (optional)',
+              'Email',
+              landlordEmailC,
+              readOnly: true,
+              keyboard: TextInputType.emailAddress,
+              validator: (v) {
+                if (v == null || v.trim().isEmpty) return null;
+                return GetUtils.isEmail(v.trim())
+                    ? null
+                    : 'Enter a valid email';
+              },
+            ),
           ],
-        ),
+        ],
       ),
+    ),
     _card(
       icon: Icons.photo_library_outlined,
       title: 'Property Photos',
@@ -1962,6 +2308,27 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
     _card(
       icon: Icons.info_outline_rounded,
       title: 'Property Details',
+      trailing: _canSetHotDeal
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Mark as Hot Deal',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF1E293B),
+                  ),
+                ),
+                Switch(
+                  value: isHotDeal,
+                  activeColor: Colors.white,
+                  activeTrackColor: AppColors.primaryBlue,
+                  onChanged: (v) => setState(() => isHotDeal = v),
+                ),
+              ],
+            )
+          : null,
       child: Column(
         children: [
           _field(
@@ -2080,7 +2447,7 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
               ),
             ],
           ),
-          ],
+        ],
       ),
     ),
     _card(
@@ -2152,8 +2519,8 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
                   widget.featureOptions.where((f) => f.featureKey != null).map((
                     f,
                   ) {
-                    final key = f.featureKey!;
-                    return _chip(f.name, selectedFeatures.contains(key), (v) {
+                final key = f.featureKey!;
+                return _chip(f.name, selectedFeatures.contains(key), (v) {
                       setState(() {
                         if (v) {
                           selectedFeatures.add(key);
@@ -2162,8 +2529,8 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
                           if (key == 'Built Year') builtYear = null;
                         }
                       });
-                    });
-                  }).toList(),
+                });
+              }).toList(),
             ),
           if (selectedFeatures.contains('Bedrooms') ||
               selectedFeatures.contains('Bathrooms')) ...[
@@ -2291,15 +2658,15 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
                       setState(
                         () =>
                             v
-                                ? selectedAmenityIds.add(a.id)
+                          ? selectedAmenityIds.add(a.id)
                                 : selectedAmenityIds.remove(a.id),
                       );
                       _scheduleDescription();
                     },
                   );
-                  return a.description.isEmpty
-                      ? chip
-                      : Tooltip(message: a.description, child: chip);
+                return a.description.isEmpty
+                    ? chip
+                    : Tooltip(message: a.description, child: chip);
                 }).toList();
               }(),
             ),
@@ -2454,15 +2821,15 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
                 .map(
                   (d) =>
                       (d['absolutePath'] ??
-                              d['fileUrl'] ??
-                              d['url'] ??
-                              d['documentUrl'] ??
-                              d['relativePath'] ??
-                              '')
+                    d['fileUrl'] ??
+                    d['url'] ??
+                    d['documentUrl'] ??
+                    d['relativePath'] ??
+                    '')
                           .toString(),
                 )
-                .where((u) => u.isNotEmpty)
-                .toList(),
+            .where((u) => u.isNotEmpty)
+            .toList(),
         onRemoveExisting: (i) => setState(() => existingDocs.removeAt(i)),
       ),
     ),
@@ -2498,7 +2865,7 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
           photos.length -
           existingPhotoUrls.length;
       if (room <= 0) {
-        AppToast.error('You can add up to 15 photos.');
+        AppToast.error('You can add up to 20 photos.');
         return;
       }
       final checked = await PropertyUpload.checkFiles(
@@ -2759,7 +3126,7 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
     children: [
       if (trailing == null)
         _labelText(
-          label,
+        label,
           const TextStyle(fontSize: 13, color: Color(0xFF475569)),
         )
       else
@@ -2773,7 +3140,7 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
             ),
             trailing,
           ],
-        ),
+      ),
       const SizedBox(height: 6),
       child,
     ],
@@ -2797,7 +3164,7 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
         bool checkWhileTyping = false,
         int errorMaxLines = 1,
         Widget? labelTrailing,
-      }) {
+  }) {
     return _labeled(
       label,
       TextFormField(
@@ -2864,12 +3231,12 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
   }
 
   Widget _dropdownBox<T>(
-    String label,
-    T? value,
-    List<T> items,
-    ValueChanged<T?> onChanged, {
-    String hint = 'Select',
-    double? height,
+      String label,
+      T? value,
+      List<T> items,
+      ValueChanged<T?> onChanged, {
+        String hint = 'Select',
+        double? height,
     bool canClear = false,
   }) {
     final list =
@@ -3191,42 +3558,42 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
         GestureDetector(
           onTap: onSetCover,
           child: Container(
-            width: 110,
-            height: 140,
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
+          width: 110,
+          height: 140,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
               border: Border.all(
                 color: isCover ? const Color(0xFF2083D5) : AppColors.inputBorder,
                 width: isCover ? 2 : 1,
               ),
-            ),
-            child:
-                canPreview
-                    ? Image.memory(f.bytes, fit: BoxFit.cover)
-                    : Padding(
-                      padding: const EdgeInsets.all(8),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(
-                            Icons.insert_drive_file_outlined,
-                            size: 32,
-                            color: AppColors.primaryBlue,
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            f.name,
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                        ],
-                      ),
-                    ),
           ),
+          child:
+              canPreview
+                  ? Image.memory(f.bytes, fit: BoxFit.cover)
+                  : Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(
+                          Icons.insert_drive_file_outlined,
+                          size: 32,
+                            color: AppColors.primaryBlue,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          f.name,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                      ],
+                    ),
+                  ),
+        ),
         ),
         if (isCover) Positioned(left: 6, bottom: 6, child: _coverBadge()),
         PropertyUpload.tileLoader(f.uploading),
@@ -3261,21 +3628,21 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
         GestureDetector(
           onTap: onSetCover,
           child: Container(
-            width: 110,
-            height: 140,
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
+          width: 110,
+          height: 140,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
               border: Border.all(
                 color: isCover ? const Color(0xFF2083D5) : AppColors.inputBorder,
                 width: isCover ? 2 : 1,
               ),
-            ),
-            child:
-                isImage
+          ),
+          child:
+              isImage
                     ? _editablePhoto(url, isCover)
-                    : const Column(
+                  : const Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Icon(
@@ -3287,7 +3654,7 @@ class _AddPropertyPanelState extends State<AddPropertyPanel> {
                         Text('Document', style: TextStyle(fontSize: 11)),
                       ],
                     ),
-          ),
+        ),
         ),
         if (isCover) Positioned(left: 6, bottom: 6, child: _coverBadge()),
         Positioned(

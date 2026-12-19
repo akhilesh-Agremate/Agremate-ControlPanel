@@ -22,6 +22,7 @@ class AuthController extends GetxController {
   static const _kUserEmail = 'auth.userEmail';
   static const _kUserPhone = 'auth.userPhone';
   static const _kRole = 'auth.role';
+  static const _kPermissions = 'auth.permissions';
 
   static const int phoneLength = 10;
   static const int otpLength = 4;
@@ -37,6 +38,7 @@ class AuthController extends GetxController {
   final userEmail = ''.obs;
   final userPhone = ''.obs;
   final role = ''.obs;
+  final permissions = <String>[].obs;
 
   Set<String> get identityIds {
     final ids = <String>{};
@@ -104,6 +106,7 @@ class AuthController extends GetxController {
     _box.write(_kUserEmail, userEmail.value);
     _box.write(_kUserPhone, userPhone.value);
     _box.write(_kRole, role.value);
+    _box.write(_kPermissions, permissions.toList());
   }
 
   String get _normalizedRole =>
@@ -111,11 +114,90 @@ class AuthController extends GetxController {
 
   bool get isSuperAdmin =>
       _normalizedRole == 'superadmin' || _normalizedRole.contains('superadmin');
+  bool get isAdmin =>
+      !isSuperAdmin &&
+      (_normalizedRole == 'admin' || _normalizedRole.contains('admin'));
+  bool get isSales =>
+      _normalizedRole == 'sales' || _normalizedRole.contains('sales');
+  bool get canSetHotDeal => isSuperAdmin || isSales;
   bool get isLandlord =>
       _normalizedRole == 'landlord' || _normalizedRole.contains('landlord');
   bool get isTenant =>
       _normalizedRole == 'tenant' || _normalizedRole.contains('tenant');
   bool get isRestrictedRole => isLandlord || isTenant;
+
+  bool hasPermission(String key) {
+    if (!isLoggedIn.value) return false;
+    final list = permissions.toList();
+    if (list.contains('*') || list.contains(key)) return true;
+    if (key == 'admin_control:view' && isSuperAdmin) return true;
+    if (list.isNotEmpty) return false;
+    switch (key) {
+      case 'admin_control:view':
+        return isSuperAdmin;
+      case 'properties:create':
+        return isLandlord || !isRestrictedRole;
+      case 'properties:edit':
+        return isSuperAdmin || isLandlord;
+      case 'properties:delete':
+        return !isTenant;
+      default:
+        return true;
+    }
+  }
+
+  bool get canViewHome => hasPermission('home:view');
+  bool get canViewProperties => hasPermission('properties:view');
+  bool get canCreateProperties => hasPermission('properties:create');
+  bool get canEditProperties => hasPermission('properties:edit');
+  bool get canDeleteProperties => isSuperAdmin || isLandlord;
+  bool get canViewServices => hasPermission('services:view');
+  bool get canViewFinance => hasPermission('finance:view');
+  bool get canViewDocuments => hasPermission('documents:view');
+  bool get canViewUsers => hasPermission('users:view');
+  bool get canViewAdminControl =>
+      isSuperAdmin || hasPermission('admin_control:view');
+
+  int get firstAllowedNavIndex {
+    const pages = <(int, String)>[
+      (0, 'home:view'),
+      (1, 'properties:view'),
+      (2, 'services:view'),
+      (3, 'finance:view'),
+      (4, 'documents:view'),
+      (6, 'users:view'),
+    ];
+    for (final page in pages) {
+      if (hasPermission(page.$2)) return page.$1;
+    }
+    if (canViewAdminControl) return 9;
+    return 7;
+  }
+
+  bool canOpenNavIndex(int index) {
+    switch (index) {
+      case 0:
+        return canViewHome;
+      case 1:
+      case 8:
+        return canViewProperties;
+      case 2:
+        return canViewServices;
+      case 3:
+        return canViewFinance;
+      case 4:
+        return canViewDocuments;
+      case 6:
+        return canViewUsers;
+      case 9:
+        return canViewAdminControl;
+      case 5:
+      case 7:
+        return true;
+      default:
+        return true;
+    }
+  }
 
   String get roleLabel {
     if (isSuperAdmin) return AppStrings.superAdmin;
@@ -133,8 +215,6 @@ class AuthController extends GetxController {
   final phoneError = ''.obs;
   final otpError = ''.obs;
   final secondsRemaining = 0.obs;
-
-  AccessCheckResult? _pendingAccess;
 
   Timer? _timer;
   String get headingText =>
@@ -194,6 +274,12 @@ class AuthController extends GetxController {
     userEmail.value = _box.read<String>(_kUserEmail) ?? '';
     userPhone.value = _box.read<String>(_kUserPhone) ?? '';
     role.value = _box.read<String>(_kRole) ?? '';
+    final savedPerms = _box.read(_kPermissions);
+    if (savedPerms is List) {
+      permissions.assignAll(
+        savedPerms.map((e) => e.toString().trim()).where((e) => e.isNotEmpty),
+      );
+    }
 
     _service.setAuthToken(_box.read<String>(_kTokenType) ?? 'Bearer', access);
     isLoggedIn.value = true;
@@ -203,8 +289,6 @@ class AuthController extends GetxController {
     );
   }
 
-  /// Reads the JWT "exp" claim. If the token isn't a readable JWT,
-  /// it is treated as valid and the server (401 handler) decides.
   bool _isExpired(String token) {
     try {
       final parts = token.split('.');
@@ -231,6 +315,7 @@ class AuthController extends GetxController {
     _box.write(_kUserEmail, userEmail.value);
     _box.write(_kUserPhone, userPhone.value);
     _box.write(_kRole, role.value);
+    _box.write(_kPermissions, permissions.toList());
   }
 
 
@@ -278,19 +363,6 @@ class AuthController extends GetxController {
     try {
       final fullPhone = '$countryCode$phone';
       AppLogger.i('AuthController', 'Send OTP pressed');
-      final access = await _service.checkAccess(fullPhone);
-      final result = access.data;
-      final roleOk = result != null && _isAllowedDashboardRole(result.role);
-
-      if (!access.status || result == null || result.canAccess != true || !roleOk) {
-        AppLogger.w('AuthController', 'Access denied for login');
-        errorMessage.value = access.message.isNotEmpty
-            ? access.message
-            : AppStrings.notAuthorized;
-        return;
-      }
-
-      _pendingAccess = result;
       await _sendOtp(fullPhone);
     } finally {
       isLoading.value = false;
@@ -315,7 +387,6 @@ class AuthController extends GetxController {
     _timer?.cancel();
     secondsRemaining.value = 0;
     session.value = '';
-    _pendingAccess = null;
   }
 
   Future<void> onVerifyOtpPressed(String otp) async {
@@ -350,13 +421,31 @@ class AuthController extends GetxController {
 
       _clearIdentity();
       _applySession(authSession);
-      if (_pendingAccess != null) {
-        _applyAccess(_pendingAccess!);
-      }
       if (userPhone.value.trim().isEmpty && phoneNumber.value.trim().isNotEmpty) {
         userPhone.value = phoneNumber.value.trim();
       }
 
+      final access = await _service.checkAccess(phoneNumber.value);
+      final accessResult = access.data;
+      if (!access.status ||
+          accessResult == null ||
+          accessResult.canAccess != true ||
+          !_isAllowedDashboardRole(
+            accessResult.role,
+            accessResult.permissions,
+          )) {
+        AppLogger.w(
+          'AuthController',
+          'Access denied after OTP role=${accessResult?.role ?? ''}',
+        );
+        _clearSession();
+        errorMessage.value = access.message.isNotEmpty
+            ? access.message
+            : AppStrings.notAuthorized;
+        return;
+      }
+
+      _applyAccess(accessResult);
       _persistSession(authSession);
       isLoggedIn.value = true;
       AppLogger.i('AuthController', 'Login success role=${role.value}');
@@ -387,16 +476,21 @@ class AuthController extends GetxController {
     }
   }
 
-  bool _isAllowedDashboardRole(String role) {
+  bool _isAllowedDashboardRole(String role, [List<String> perms = const []]) {
     final normalized = role
         .replaceAll(' ', '')
         .replaceAll('-', '')
         .replaceAll('_', '')
         .toLowerCase();
-    return normalized == 'superadmin' ||
+    if (normalized == 'superadmin' ||
         normalized.contains('superadmin') ||
         normalized == 'landlord' ||
-        normalized == 'tenant';
+        normalized == 'tenant' ||
+        normalized == 'sales' ||
+        normalized == 'admin') {
+      return true;
+    }
+    return perms.contains('*') || perms.isNotEmpty;
   }
 
   void _applySession(AuthSession authSession) {
@@ -430,6 +524,7 @@ class AuthController extends GetxController {
     if (access.fullName.isNotEmpty) userName.value = access.fullName;
     if (access.email.isNotEmpty) userEmail.value = access.email;
     if (access.phoneNumber.isNotEmpty) userPhone.value = access.phoneNumber;
+    permissions.assignAll(access.permissions);
   }
 
   void _clearIdentity() {
@@ -439,6 +534,7 @@ class AuthController extends GetxController {
     userEmail.value = '';
     userPhone.value = '';
     role.value = '';
+    permissions.clear();
   }
 
   void _clearSession() {
@@ -457,7 +553,7 @@ class AuthController extends GetxController {
     userEmail.value = '';
     userPhone.value = '';
     role.value = '';
-    _pendingAccess = null;
+    permissions.clear();
     _service.clearAuthToken();
     _box.erase();
   }

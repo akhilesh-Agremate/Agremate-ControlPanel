@@ -12,121 +12,145 @@ class BroadcastSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final phone = MediaQuery.sizeOf(context).width < 600;
+    final stacked = MediaQuery.sizeOf(context).width < 860;
+    final actions = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        SizedBox(
+          height: 38,
+          child: OutlinedButton.icon(
+            onPressed: () {
+              Get.find<AdminControlController>().loadBroadcasts();
+              showDialog(
+                context: context,
+                builder: (_) => const _BroadcastHistoryDialog(),
+              );
+            },
+            icon: const Icon(Icons.history_rounded, size: 16),
+            label: const Text('History'),
+            style: OutlinedButton.styleFrom(
+              backgroundColor: AppTheme.bgCard,
+              foregroundColor: AppTheme.brandSteelBlue,
+              side: const BorderSide(color: AppTheme.border),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+          ),
+        ),
+        SizedBox(
+          height: 38,
+          child: FilledButton.icon(
+            onPressed: () => showDialog(
+              context: context,
+              builder: (_) => const _SendBroadcastDialog(),
+            ),
+            icon: const Icon(Icons.send_rounded, size: 16),
+            label: const Text('Send'),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppTheme.brandSteelBlue,
+              foregroundColor: AppTheme.brandWhite,
+              elevation: 0,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+    final copy = const Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Broadcast notification',
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+            color: AppTheme.textPrimary,
+          ),
+        ),
+        SizedBox(height: 3),
+        Text(
+          'Send a notification to all users, landlords, or tenants.',
+          style: TextStyle(
+            fontSize: 13,
+            height: 1.4,
+            color: AppTheme.textSecondary,
+          ),
+        ),
+      ],
+    );
+    final icon = Container(
+      width: 42,
+      height: 42,
+      decoration: BoxDecoration(
+        color: AppTheme.brandPaleSky,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: const Icon(
+        Icons.campaign_outlined,
+        color: AppTheme.brandSteelBlue,
+        size: 22,
+      ),
+    );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Broadcast', style: AppTheme.heading3),
-        const SizedBox(height: 16),
+        const Text(
+          'Broadcast',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: AppTheme.textSecondary,
+          ),
+        ),
+        const SizedBox(height: 10),
         Container(
           width: double.infinity,
           decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AppColors.borderLight, width: 1.5),
+            color: AppTheme.brandWhite,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppTheme.border),
             boxShadow: [
               BoxShadow(
-                color: AppColors.shadowBlue.withValues(alpha: 0.07),
-                blurRadius: 20,
-                offset: const Offset(0, 6),
+                color: AppTheme.brandSteelBlue.withValues(alpha: 0.05),
+                blurRadius: 14,
+                offset: const Offset(0, 4),
               ),
             ],
           ),
-          padding: EdgeInsets.all(phone ? 16 : 24),
-          child: Row(
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: AppTheme.brandPaleSky,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: const Icon(
-                  Icons.campaign_outlined,
-                  color: AppTheme.brandSteelBlue,
-                  size: 24,
-                ),
-              ),
-              SizedBox(width: phone ? 12 : 20),
-              const Expanded(
-                child: Column(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: stacked
+              ? Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Broadcast notification',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.textPrimary,
-                      ),
+                    Row(
+                      children: [
+                        icon,
+                        const SizedBox(width: 12),
+                        Expanded(child: copy),
+                      ],
                     ),
-                    SizedBox(height: 6),
-                    Text(
-                      'Send a notification to all users, landlords, or tenants.',
-                      style: TextStyle(
-                        fontSize: 13,
-                        height: 1.5,
-                        color: AppTheme.textMuted,
-                      ),
-                    ),
+                    const SizedBox(height: 12),
+                    actions,
+                  ],
+                )
+              : Row(
+                  children: [
+                    icon,
+                    const SizedBox(width: 14),
+                    Expanded(child: copy),
+                    const SizedBox(width: 12),
+                    actions,
                   ],
                 ),
-              ),
-              SizedBox(width: phone ? 8 : 16),
-              SizedBox(
-                height: 44,
-                child: OutlinedButton.icon(
-                  onPressed: () {
-                    Get.find<AdminControlController>().loadBroadcasts();
-                    showDialog(
-                      context: context,
-                      builder: (_) => const _BroadcastHistoryDialog(),
-                    );
-                  },
-                  icon: const Icon(Icons.history_rounded, size: 18),
-                  label: const Text('History'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppTheme.brandSteelBlue,
-                    side: const BorderSide(color: AppTheme.brandSteelBlue),
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    textStyle: const TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 14,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              SizedBox(
-                height: 44,
-                child: FilledButton.icon(
-                  onPressed: () => showDialog(
-                    context: context,
-                    builder: (_) => const _SendBroadcastDialog(),
-                  ),
-                  icon: const Icon(Icons.send_rounded, size: 18),
-                  label: const Text('Send'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppTheme.brandSteelBlue,
-                    foregroundColor: AppTheme.brandWhite,
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    textStyle: const TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 14,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
         ),
       ],
     );

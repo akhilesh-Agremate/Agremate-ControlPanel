@@ -16,6 +16,7 @@ class AccessCheckResult {
   final String fullName;
   final String phoneNumber;
   final String email;
+  final List<String> permissions;
 
   const AccessCheckResult({
     required this.canAccess,
@@ -24,6 +25,7 @@ class AccessCheckResult {
     required this.fullName,
     required this.phoneNumber,
     required this.email,
+    this.permissions = const [],
   });
 
   factory AccessCheckResult.fromJson(Map<String, dynamic> json) {
@@ -46,6 +48,15 @@ class AccessCheckResult {
       return '';
     }
 
+    final rawPerms = json['permissions'] ?? nested['permissions'];
+    final permissions = <String>[];
+    if (rawPerms is List) {
+      for (final item in rawPerms) {
+        final key = item.toString().trim();
+        if (key.isNotEmpty && key != 'null') permissions.add(key);
+      }
+    }
+
     return AccessCheckResult(
       canAccess: json['canAccess'] == true || nested['canAccess'] == true,
       role: pick(['role', 'roleName']),
@@ -53,6 +64,7 @@ class AccessCheckResult {
       fullName: pick(['fullName', 'name']),
       phoneNumber: pick(['phoneNumber', 'phone', 'mobile']),
       email: pick(['email']),
+      permissions: permissions,
     );
   }
 }

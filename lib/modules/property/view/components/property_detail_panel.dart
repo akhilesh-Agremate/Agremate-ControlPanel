@@ -30,6 +30,9 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
   String? _openDocUrl;
   bool _galleryOpen = false;
   bool _deleting = false;
+  bool _restoring = false;
+  bool _maintenanceBusy = false;
+  bool _hotDealBusy = false;
 
   bool _isEditing = false;
 
@@ -37,14 +40,75 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
     if (widget.property.isDeleted) return false;
     if (!Get.isRegistered<AuthController>()) return true;
     final auth = Get.find<AuthController>();
-    return auth.isSuperAdmin || auth.isLandlord;
+    return auth.canEditProperties;
+  }
+
+  bool get _canRestore {
+    if (!widget.property.isDeleted && !widget.property.isArchived) return false;
+    if (!Get.isRegistered<AuthController>()) return false;
+    return Get.find<AuthController>().isSuperAdmin;
   }
 
   bool get _canDelete {
     if (widget.property.isDeleted) return false;
     if (!Get.isRegistered<AuthController>()) return true;
     final auth = Get.find<AuthController>();
-    return !auth.isTenant;
+    return auth.canDeleteProperties;
+  }
+
+  bool get _isSales {
+    if (!Get.isRegistered<AuthController>()) return false;
+    final role = Get.find<AuthController>()
+        .role
+        .value
+        .replaceAll(' ', '')
+        .replaceAll('-', '')
+        .replaceAll('_', '')
+        .toLowerCase();
+    return role == 'sales' || role.contains('sales');
+  }
+
+  bool get _canSetMaintenance =>
+      _canEdit &&
+      !_isSales &&
+      widget.property.status != PropertyStatus.pendingDeletion;
+
+  bool get _canSetHotDeal {
+    if (!Get.isRegistered<AuthController>()) return false;
+    return Get.find<AuthController>().canSetHotDeal;
+  }
+
+  Future<void> _onHotDealChanged(bool on) async {
+    setState(() => _hotDealBusy = true);
+    try {
+      await Get.find<PropertyController>().setHotDeal(widget.property, on);
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _hotDealBusy = false);
+    }
+  }
+
+  Widget _hotDealToggle() {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Text(
+          'Hot Deal',
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: AppTheme.textPrimary,
+          ),
+        ),
+        const SizedBox(width: 4),
+        Switch(
+          value: widget.property.isHotDeal,
+          onChanged: _hotDealBusy ? null : _onHotDealChanged,
+          activeThumbColor: AppTheme.brandWhite,
+          activeTrackColor: AppTheme.brandSteelBlue,
+        ),
+      ],
+    );
   }
 
   void _confirmDelete(BuildContext context, PropertyController pc) {
@@ -86,6 +150,66 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
     ).whenComplete(() {
       if (mounted) setState(() => _galleryOpen = false);
     });
+  }
+
+  Future<void> _restoreProperty() async {
+    if (_restoring) return;
+    setState(() => _restoring = true);
+    try {
+      await Get.find<PropertyController>().restoreProperty(widget.property.id);
+    } finally {
+      if (mounted) setState(() => _restoring = false);
+    }
+  }
+
+  Widget _restoreButton({double fontSize = 14}) {
+    return OutlinedButton.icon(
+      onPressed: _restoring ? null : _restoreProperty,
+      icon: const Icon(Icons.restore_rounded, size: 16),
+      label: Text(
+        _restoring ? 'Restoring...' : 'Restore',
+        style: TextStyle(fontSize: fontSize),
+      ),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: AppTheme.brandSteelBlue,
+        side: const BorderSide(color: AppTheme.brandSteelBlue),
+      ),
+    );
+  }
+
+  Future<void> _onMaintenanceChanged(bool on) async {
+    if (_maintenanceBusy || widget.property.isDeleted) return;
+    setState(() => _maintenanceBusy = true);
+    try {
+      await Get.find<PropertyController>().setMaintenance(widget.property, on);
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _maintenanceBusy = false);
+    }
+  }
+
+  Widget _maintenanceToggle() {
+    final on = widget.property.status == PropertyStatus.maintenance;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Text(
+          'Maintenance',
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: AppTheme.textPrimary,
+          ),
+        ),
+        const SizedBox(width: 4),
+        Switch(
+          value: on,
+          onChanged: _maintenanceBusy ? null : _onMaintenanceChanged,
+          activeThumbColor: AppTheme.brandWhite,
+          activeTrackColor: AppTheme.brandSteelBlue,
+        ),
+      ],
+    );
   }
 
   Future<void> _startEdit() async {
@@ -144,38 +268,32 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
       decimalDigits: 0,
     );
 
-    final showTenant =
-        widget.property.primaryTenantName != null &&
-        widget.property.primaryTenantName!.isNotEmpty;
+    final showTenant = _kept(widget.property.primaryTenantName).isNotEmpty;
 
-    final statusBadge = StatusBadge.forProperty(widget.property.status);
+    final statusBadge = widget.property.isArchived && !widget.property.isDeleted
+        ? StatusBadge.archived()
+        : widget.property.isDeleted
+            ? StatusBadge.deleted()
+            : widget.property.deleteConfirmationPending
+                ? StatusBadge.pendingConfirmation()
+                : StatusBadge.forProperty(widget.property.status);
 
     final landlordCard = _buildContactCard(
       title: 'Landlord',
       name: widget.property.landlordName,
-      phone: widget.property.landlordPhone?.isNotEmpty == true
-          ? widget.property.landlordPhone!
-          : 'N/A',
-      email: widget.property.landlordEmail?.isNotEmpty == true
-          ? widget.property.landlordEmail!
-          : 'N/A',
-      address: widget.property.landlordAddress?.isNotEmpty == true
-          ? widget.property.landlordAddress!
-          : 'N/A',
+      phone: widget.property.landlordPhone ?? '',
+      email: widget.property.landlordEmail ?? '',
+      address: widget.property.landlordAddress ?? '',
       accentColor: AppTheme.accentBlue,
     );
 
     final tenantCard = showTenant
         ? _buildContactCard(
             title: 'Tenant',
-            name: widget.property.primaryTenantName ?? 'N/A',
-            phone: widget.property.primaryTenantPhone?.isNotEmpty == true
-                ? widget.property.primaryTenantPhone!
-                : 'N/A',
-            email: widget.property.primaryTenantEmail?.isNotEmpty == true
-                ? widget.property.primaryTenantEmail!
-                : 'N/A',
-      address: '',
+            name: widget.property.primaryTenantName ?? '',
+            phone: widget.property.primaryTenantPhone ?? '',
+            email: widget.property.primaryTenantEmail ?? '',
+            address: '',
             accentColor: AppTheme.accentGreen,
           )
         : _buildEmptyTenantCard();
@@ -227,12 +345,19 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
                 ),
                 const Spacer(),
                 if (_openDocName == null) ...[
+                  if (_canSetHotDeal) _hotDealToggle(),
+                  if (_canSetMaintenance) _maintenanceToggle(),
                   if (_canEdit) ...[
+                    const SizedBox(width: 4),
                     OutlinedButton.icon(
                       onPressed: _startEdit,
                       icon: const Icon(Icons.edit_rounded, size: 16),
                       label: const Text('Edit',style: TextStyle(fontSize: 14)),
                     ),
+                    const SizedBox(width: 12),
+                  ],
+                  if (_canRestore) ...[
+                    _restoreButton(),
                     const SizedBox(width: 12),
                   ],
                   if (_canDelete) ...[
@@ -370,6 +495,8 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
             runSpacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              if (_canSetHotDeal) _hotDealToggle(),
+              if (_canSetMaintenance) _maintenanceToggle(),
               if (_canEdit)
                 OutlinedButton.icon(
                   onPressed: _startEdit,
@@ -385,6 +512,7 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
                     shape: buttonShape,
                   ),
                 ),
+              if (_canRestore) _restoreButton(fontSize: 13),
               if (_canDelete)
                 OutlinedButton.icon(
                   onPressed: () => _confirmDelete(context, pc),
@@ -544,6 +672,8 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
         landlordCard,
         const SizedBox(height: 12),
         tenantCard,
+        const SizedBox(height: 12),
+        _buildRequestsSection(),
         const SizedBox(height: 12),
         _buildDocumentsSection(),
       ],
@@ -739,6 +869,27 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
                   ),
                 ),
                 const SizedBox(width: 12),
+                if (widget.property.isHotDeal)
+                  Container(
+                    margin: const EdgeInsets.only(right: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFE8EE),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: const Color(0xFFF5B5C4)),
+                    ),
+                    child: const Text(
+                      'Hot Deal',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFFC2185B),
+                      ),
+                    ),
+                  ),
                 statusBadge,
               ],
             ),
@@ -1197,6 +1348,19 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
     );
   }
 
+  String _kept(String? value) {
+    final text = (value ?? '').trim();
+    final key = text.toLowerCase();
+    if (text.isEmpty ||
+        key == 'n/a' ||
+        key == 'null' ||
+        key == '-' ||
+        key == '—') {
+      return '';
+    }
+    return text;
+  }
+
   Widget _buildContactCard({
     required String title,
     required String name,
@@ -1239,36 +1403,45 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
                         fontWeight: FontWeight.bold,
                       ),
                     ),
-                    Text(
-                      name,
-                      style: AppTheme.bodyText.copyWith(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16,
-                        color: Colors.black,
+                    if (_kept(name).isNotEmpty)
+                      Text(
+                        _kept(name),
+                        style: AppTheme.bodyText.copyWith(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                          color: Colors.black,
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          const Divider(color: Colors.black12, height: 1),
-          const SizedBox(height: 10),
-          _AdaptivePair(
-            children: [
-              Expanded(
-                child: _buildContactRow(Icons.phone_rounded, phone),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _buildContactRow(Icons.email_rounded, email),
-              ),
-            ],
-          ),
-          if (address.isNotEmpty && address != 'N/A') ...[
+          if (_kept(phone).isNotEmpty ||
+              _kept(email).isNotEmpty ||
+              _kept(address).isNotEmpty) ...[
+            const SizedBox(height: 10),
+            const Divider(color: Colors.black12, height: 1),
+            const SizedBox(height: 10),
+          ],
+          if (_kept(phone).isNotEmpty || _kept(email).isNotEmpty)
+            _AdaptivePair(
+              children: [
+                if (_kept(phone).isNotEmpty)
+                  Expanded(
+                    child: _buildContactRow(Icons.phone_rounded, _kept(phone)),
+                  ),
+                if (_kept(phone).isNotEmpty && _kept(email).isNotEmpty)
+                  const SizedBox(width: 12),
+                if (_kept(email).isNotEmpty)
+                  Expanded(
+                    child: _buildContactRow(Icons.email_rounded, _kept(email)),
+                  ),
+              ],
+            ),
+          if (_kept(address).isNotEmpty) ...[
             const SizedBox(height: 8),
-            _buildContactRow(Icons.location_on_rounded, address),
+            _buildContactRow(Icons.location_on_rounded, _kept(address)),
           ],
         ],
       ),
@@ -1524,6 +1697,227 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
         lower.contains('application/pdf');
   }
 
+  Widget _buildRequestsSection() {
+    final items = widget.property.tenantRequests;
+    final count = widget.property.requestCount > 0
+        ? widget.property.requestCount
+        : items.length;
+    if (count <= 0 && items.isEmpty) return const SizedBox.shrink();
+    final countLabel = '$count ${count == 1 ? 'Request' : 'Requests'}';
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  color: AppTheme.brandPaleSky.withValues(alpha: 0.7),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.person_search_rounded,
+                  color: AppTheme.brandSteelBlue,
+                  size: 18,
+                ),
+              ),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Text(
+                  'Tenant Requests',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppTheme.brandPaleSky.withValues(alpha: 0.55),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  countLabel,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.landlordText,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (items.isEmpty) ...[
+            const SizedBox(height: 12),
+            Text(
+              'No request details available.',
+              style: AppTheme.bodyText.copyWith(
+                color: AppTheme.textMuted,
+                fontSize: 13,
+              ),
+            ),
+          ] else ...[
+            const SizedBox(height: 12),
+            for (var i = 0; i < items.length; i++) ...[
+              if (i > 0) const SizedBox(height: 10),
+              _requestCard(items[i]),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _requestCard(Map<String, dynamic> item) {
+    final name = _kept(
+      (item['requesterName'] ?? item['name'] ?? item['tenantName'] ?? '')
+          .toString(),
+    );
+    final phone = _kept(
+      (item['phoneNumber'] ?? item['phone'] ?? '').toString(),
+    );
+    final email = _kept((item['email'] ?? '').toString());
+    final status = _kept(
+      (item['status'] ?? item['requestStatus'] ?? item['tenantRequestStatus'] ?? '')
+          .toString(),
+    );
+    final date = _requestDate(item);
+    final letter = name.isNotEmpty ? name[0].toUpperCase() : '?';
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppTheme.bgCard,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.borderLight),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                alignment: Alignment.center,
+                decoration: const BoxDecoration(
+                  color: AppTheme.brandPaleSky,
+                  shape: BoxShape.circle,
+                ),
+                child: Text(
+                  letter,
+                  style: const TextStyle(
+                    color: AppTheme.brandSteelBlue,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  name.isNotEmpty ? name : 'Request',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: AppTheme.textPrimary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              if (status.isNotEmpty) _requestStatusBadge(status),
+            ],
+          ),
+          if (phone.isNotEmpty)
+            _requestLine(Icons.phone_outlined, 'Phone', phone),
+          if (email.isNotEmpty)
+            _requestLine(Icons.mail_outline, 'Email', email),
+          if (date.isNotEmpty)
+            _requestLine(Icons.calendar_today_outlined, 'Date', date),
+        ],
+      ),
+    );
+  }
+
+  String _requestDate(Map<String, dynamic> item) {
+    for (final key in ['createdOn', 'createdAt', 'requestDate', 'joinedDate']) {
+      final parsed = DateTime.tryParse(item[key]?.toString() ?? '');
+      if (parsed != null) {
+        return DateFormat('d MMM yyyy').format(parsed.toLocal());
+      }
+    }
+    return '';
+  }
+
+  Widget _requestStatusBadge(String raw) {
+    final key = raw.toLowerCase().replaceAll(RegExp(r'[\s_-]'), '');
+    Color color = AppTheme.badgeRequested;
+    Color background = AppTheme.badgeRequestedBg;
+    Color text = AppTheme.badgeRequestedText;
+    if (key.contains('accept') || key.contains('approv')) {
+      color = AppTheme.badgeRented;
+      background = AppTheme.badgeRentedBg;
+      text = AppTheme.badgeRented;
+    } else if (key.contains('reject') ||
+        key.contains('declin') ||
+        key.contains('cancel')) {
+      color = AppTheme.brandRed;
+      background = AppTheme.brandRedLight;
+      text = AppTheme.brandRed;
+    }
+    return StatusBadge(
+      label: raw,
+      color: color,
+      backgroundColor: background,
+      textColor: text,
+    );
+  }
+
+  Widget _requestLine(IconData icon, String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        children: [
+          Icon(icon, size: 16, color: AppTheme.brandSteelBlue),
+          const SizedBox(width: 8),
+          Text(
+            '$label  ',
+            style: const TextStyle(
+              color: AppTheme.textSecondary,
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: AppTheme.textPrimary,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildEmptyTenantCard() {
     return Container(
       width: double.infinity,
@@ -1663,7 +2057,6 @@ class _PropertyDetailPanelState extends State<PropertyDetailPanel> {
   }
 }
 
-/// Row on wide containers; wraps (dropping Spacers/gaps) on narrow ones.
 class _AdaptiveHeader extends StatelessWidget {
   final List<Widget> children;
   final double breakpoint;
@@ -1689,7 +2082,6 @@ class _AdaptiveHeader extends StatelessWidget {
   }
 }
 
-/// Two Expanded items side by side; stacked when the space is narrow.
 class _AdaptivePair extends StatelessWidget {
   final List<Widget> children;
   final double breakpoint;

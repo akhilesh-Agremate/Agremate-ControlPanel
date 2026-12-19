@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:agremate_admin/core/constants/app_strings.dart';
 import 'package:agremate_admin/core/theme/theme.dart';
 import 'package:agremate_admin/modules/property/model/property_model.dart';
 
@@ -43,101 +44,107 @@ class StatusBadge extends StatelessWidget {
   });
 
   factory StatusBadge.landlord() => const StatusBadge(
-    label: 'Landlord',
+    label: AppStrings.landlord,
     color: AppTheme.landlordFill,
     backgroundColor: AppTheme.landlordBg,
     textColor: AppTheme.landlordText,
   );
   factory StatusBadge.tenant() => const StatusBadge(
-    label: 'Tenant',
+    label: AppStrings.tenant,
     color: AppTheme.tenantFill,
     backgroundColor: AppTheme.tenantBg,
     textColor: AppTheme.tenantText,
   );
   factory StatusBadge.paid() => const StatusBadge(
-    label: 'Paid',
+    label: AppStrings.paid,
     color: AppTheme.statusRentedText,
     backgroundColor: AppTheme.statusRentedBg,
     textColor: AppTheme.statusRentedText,
   );
   factory StatusBadge.pending() => const StatusBadge(
-    label: 'Pending',
+    label: AppStrings.statusPending,
     color: AppTheme.statusRequestedText,
     backgroundColor: AppTheme.statusRequestedBg,
     textColor: AppTheme.statusRequestedText,
   );
   factory StatusBadge.overdue() => const StatusBadge(
-    label: 'Overdue',
+    label: AppStrings.overdue,
     color: AppTheme.brandRed,
     backgroundColor: AppTheme.brandRedLight,
     textColor: AppTheme.brandRed,
   );
 
   factory StatusBadge.rented() => const StatusBadge(
-    label: 'Rented',
-    color: Color(0xFF15803D),
-    backgroundColor: Color(0xFFDCFCE7),
-    textColor: Color(0xFF15803D),
+    label: AppStrings.statusRented,
+    color: AppTheme.badgeRented,
+    backgroundColor: AppTheme.badgeRentedBg,
+    textColor: AppTheme.badgeRented,
   );
   factory StatusBadge.available() => const StatusBadge(
-    label: 'Available',
-    color: Color(0xFF16A34A),
-    backgroundColor: Color(0xFFDCFCE7),
-    textColor: Color(0xFF15803D),
+    label: AppStrings.statusAvailable,
+    color: AppTheme.badgeAvailable,
+    backgroundColor: AppTheme.badgeRentedBg,
+    textColor: AppTheme.badgeRented,
   );
   factory StatusBadge.requested() => const StatusBadge(
-    label: 'Requested',
-    color: Color(0xFFCA8A04),
-    backgroundColor: Color(0xFFFEF9C3),
-    textColor: Color(0xFFA16207),
+    label: AppStrings.statusRequested,
+    color: AppTheme.badgeRequested,
+    backgroundColor: AppTheme.badgeRequestedBg,
+    textColor: AppTheme.badgeRequestedText,
   );
   factory StatusBadge.maintenance() => const StatusBadge(
-    label: 'Maintenance',
+    label: AppStrings.statusMaintenance,
     color: AppTheme.brandRed,
     backgroundColor: AppTheme.brandRedLight,
     textColor: AppTheme.brandRed,
   );
   factory StatusBadge.booked() => const StatusBadge(
-    label: 'Booked',
-    color: Color(0xFF2563EB),
-    backgroundColor: Color(0xFFDBEAFE),
-    textColor: Color(0xFF1D4ED8),
+    label: AppStrings.statusBooked,
+    color: AppTheme.badgeBooked,
+    backgroundColor: AppTheme.badgeBookedBg,
+    textColor: AppTheme.badgeBookedText,
   );
   factory StatusBadge.tenantSigned() => const StatusBadge(
-    label: 'Tenant Signed',
-    color: Color(0xFF7C3AED),
-    backgroundColor: Color(0xFFEDE9FE),
-    textColor: Color(0xFF6D28D9),
+    label: AppStrings.statusTenantSigned,
+    color: AppTheme.badgeSigned,
+    backgroundColor: AppTheme.badgeSignedBg,
+    textColor: AppTheme.badgeSignedText,
   );
   factory StatusBadge.landlordSigned() => const StatusBadge(
-    label: 'Landlord Signed',
-    color: Color(0xFF7C3AED),
-    backgroundColor: Color(0xFFEDE9FE),
-    textColor: Color(0xFF6D28D9),
+    label: AppStrings.statusLandlordSigned,
+    color: AppTheme.badgeSigned,
+    backgroundColor: AppTheme.badgeSignedBg,
+    textColor: AppTheme.badgeSignedText,
   );
   factory StatusBadge.paymentPending() => const StatusBadge(
-    label: 'Payment Pending',
-    color: Color(0xFFEA580C),
-    backgroundColor: Color(0xFFFFEDD5),
-    textColor: Color(0xFFC2410C),
+    label: AppStrings.statusPaymentPending,
+    color: AppTheme.badgePaymentPending,
+    backgroundColor: AppTheme.badgePaymentPendingBg,
+    textColor: AppTheme.badgePaymentPendingText,
   );
   factory StatusBadge.preBooked() => const StatusBadge(
-    label: 'Pre-Booked',
-    color: Color(0xFF0284C7),
-    backgroundColor: Color(0xFFE0F2FE),
-    textColor: Color(0xFF0369A1),
+    label: AppStrings.statusPreBooked,
+    color: AppTheme.badgePreBooked,
+    backgroundColor: AppTheme.badgePreBookedBg,
+    textColor: AppTheme.badgePreBookedText,
   );
   factory StatusBadge.pendingDeletion() => const StatusBadge(
-    label: 'Pending Deletion',
-    color: Color(0xFF6B7280),
-    backgroundColor: Color(0xFFF3F4F6),
-    textColor: Color(0xFF4B5563),
+    label: AppStrings.statusPendingDeletion,
+    color: AppTheme.badgeNeutral,
+    backgroundColor: AppTheme.badgeNeutralBg,
+    textColor: AppTheme.badgeNeutralText,
+  );
+  factory StatusBadge.pendingConfirmation() => const StatusBadge(
+    label: 'Pending Confirmation',
+    color: AppTheme.badgeNeutral,
+    backgroundColor: AppTheme.badgeNeutralBg,
+    textColor: AppTheme.badgeNeutralText,
   );
   factory StatusBadge.unknown() => const StatusBadge(
-    label: 'Unknown',
-    color: Color(0xFF9E9E9E),
-    backgroundColor: Color(0xFFF5F5F5),
-    textColor: Color(0xFF757575),
+    label: AppStrings.statusUnknown,
+    color: AppTheme.badgeUnknown,
+    backgroundColor: AppTheme.badgeUnknownBg,
+    textColor: AppTheme.badgeUnknownText,
   );
 
   factory StatusBadge.forProperty(PropertyStatus status) {
@@ -170,47 +177,55 @@ class StatusBadge extends StatelessWidget {
   static Color colorFor(PropertyStatus status) {
     switch (status) {
       case PropertyStatus.available:
-        return const Color(0xFF16A34A);
+        return AppTheme.badgeAvailable;
       case PropertyStatus.requested:
-        return const Color(0xFFCA8A04);
+        return AppTheme.badgeRequested;
       case PropertyStatus.booked:
-        return const Color(0xFF2563EB);
+        return AppTheme.badgeBooked;
       case PropertyStatus.tenantSigned:
       case PropertyStatus.landlordSigned:
-        return const Color(0xFF7C3AED);
+        return AppTheme.badgeSigned;
       case PropertyStatus.paymentPending:
-        return const Color(0xFFEA580C);
+        return AppTheme.badgePaymentPending;
       case PropertyStatus.rented:
-        return const Color(0xFF15803D);
+        return AppTheme.badgeRented;
       case PropertyStatus.preBooked:
-        return const Color(0xFF0284C7);
+        return AppTheme.badgePreBooked;
       case PropertyStatus.maintenance:
         return AppTheme.brandRed;
       case PropertyStatus.pendingDeletion:
-        return const Color(0xFF6B7280);
+        return AppTheme.badgeNeutral;
       case PropertyStatus.unknown:
-        return const Color(0xFF9E9E9E);
+        return AppTheme.badgeUnknown;
     }
   }
+  factory StatusBadge.archived() => const StatusBadge(
+    label: AppStrings.statusArchived,
+    color: AppTheme.badgeBookedText,
+    backgroundColor: AppTheme.badgeBookedBg,
+    textColor: AppTheme.badgeBookedText,
+    borderColor: AppTheme.badgeBookedBorder,
+  );
+
   factory StatusBadge.deleted() => const StatusBadge(
-    label: 'Deleted',
-    color: Color(0xFF757575),
-    backgroundColor: Color(0xFFF3F4F6),
-    textColor: Color(0xFF4B5563),
-    borderColor: Color(0xFFD1D5DB),
+    label: AppStrings.statusDeleted,
+    color: AppTheme.badgeUnknownText,
+    backgroundColor: AppTheme.badgeNeutralBg,
+    textColor: AppTheme.badgeNeutralText,
+    borderColor: AppTheme.badgeNeutralBorder,
   );
 
   factory StatusBadge.active() => const StatusBadge(
-    label: 'Active',
+    label: AppStrings.statusActive,
     color: AppTheme.accentBlue,
-    backgroundColor: Colors.white,
+    backgroundColor: AppTheme.brandWhite,
     textColor: AppTheme.accentBlue,
     borderColor: AppTheme.accentBlue,
   );
   factory StatusBadge.expired() => const StatusBadge(
-    label: 'Expired',
+    label: AppStrings.statusExpired,
     color: AppTheme.brandRed,
-    backgroundColor: Colors.white,
+    backgroundColor: AppTheme.brandWhite,
     textColor: AppTheme.brandRed,
     borderColor: AppTheme.brandRed,
   );

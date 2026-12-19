@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'package:agremate_admin/core/enums/property_kind.dart';
 import 'package:agremate_admin/core/utils/app_logger.dart';
+import 'package:agremate_admin/core/utils/identity_ids.dart';
 
 import '../../../config.dart';
 
@@ -61,6 +63,7 @@ class PropertyModel {
   String? imageUrl;
   final String city;
   final String landlordId;
+  final String landlordUserId;
   String landlordName;
   final String? landlordPhone;
   final String? landlordEmail;
@@ -76,6 +79,8 @@ class PropertyModel {
   final int totalUnits;
   final int occupiedUnits;
   final DateTime? createdAt;
+  final int requestCount;
+  final List<Map<String, dynamic>> tenantRequests;
   final Map<String, dynamic> rawJson;
   final List<Map<String, String>> amenitiesList;
   final DateTime? tenancyStartDate;
@@ -90,6 +95,9 @@ class PropertyModel {
   final int? totalRooms;
   final int? totalBeds;
   final int? availableBeds;
+
+  List<String> get landlordIdentityIds =>
+      IdentityIds.collect([landlordId, landlordUserId]).toList();
 
   PropertyModel({
     required this.id,
@@ -112,6 +120,7 @@ class PropertyModel {
     this.imageUrl,
     this.city = 'Unknown',
     this.landlordId = '',
+    this.landlordUserId = '',
     this.landlordName = 'N/A',
     this.landlordPhone,
     this.landlordEmail,
@@ -123,10 +132,12 @@ class PropertyModel {
     this.tenantJoinedDate,
     this.serviceRequestCounts = const {},
     this.serviceRequestMessages = const {},
-    this.propertyType = 'Apartment',
+    this.propertyType = 'Individual',
     this.totalUnits = 1,
     this.occupiedUnits = 0,
     this.createdAt,
+    this.requestCount = 0,
+    this.tenantRequests = const [],
     this.rawJson = const {},
     this.amenitiesList = const [],
     this.tenancyStartDate,
@@ -141,9 +152,15 @@ class PropertyModel {
     this.totalBeds,
     this.availableBeds,
     this.isDeleted = false,
+    this.isArchived = false,
+    this.isHotDeal = false,
+    this.deleteConfirmationPending = false,
   });
 
   bool isDeleted;
+  bool isArchived;
+  bool isHotDeal;
+  bool deleteConfirmationPending;
 
   factory PropertyModel.fromJson(Map<String, dynamic> json) {
     try {
@@ -176,14 +193,23 @@ class PropertyModel {
         return double.tryParse(v.toString());
       }
 
-      final landlordObj = json['landlord'] as Map<String, dynamic>?;
-      final landlordId = landlordObj?['userId']?.toString() ??
-          landlordObj?['id']?.toString() ??
-          json['landlordUserId']?.toString() ??
-          json['landlordId']?.toString() ??
-          json['ownerId']?.toString() ??
-          json['createdBy']?.toString() ??
-          '';
+      final landlordObj = json['landlord'] is Map
+          ? Map<String, dynamic>.from(json['landlord'] as Map)
+          : <String, dynamic>{};
+      final landlordRoleId = IdentityIds.pick(json, [
+        'landlordId',
+        'ownerId',
+      ]).isNotEmpty
+          ? IdentityIds.pick(json, ['landlordId', 'ownerId'])
+          : IdentityIds.pick(landlordObj, ['landlordId', 'id']);
+      final landlordUserId = IdentityIds.pick(json, [
+        'landlordUserId',
+        'ownerUserId',
+      ]).isNotEmpty
+          ? IdentityIds.pick(json, ['landlordUserId', 'ownerUserId'])
+          : IdentityIds.pick(landlordObj, ['userId']);
+      final landlordId =
+          IdentityIds.isPresent(landlordRoleId) ? landlordRoleId : landlordUserId;
       final landlordName = landlordObj?['name']?.toString() ??
           landlordObj?['fullName']?.toString() ??
           json['landlordName']?.toString() ??
@@ -204,11 +230,23 @@ class PropertyModel {
           json['email']?.toString();
       final landlordAddress =
           landlordObj?['address']?.toString() ?? json['landlordAddress']?.toString();
-      final tenantObj = json['tenant'] as Map<String, dynamic>?;
-      final tenantId = tenantObj?['id']?.toString() ?? json['tenantId']?.toString() ?? '';
-      final tenantIds = json['tenantIds'] is List
-          ? List<String>.from((json['tenantIds'] as List).map((e) => e.toString()))
-          : (tenantId.isNotEmpty ? <String>[tenantId] : <String>[]);
+      final tenantObj = json['tenant'] is Map
+          ? Map<String, dynamic>.from(json['tenant'] as Map)
+          : <String, dynamic>{};
+      final tenantIds = <String>{};
+      if (json['tenantIds'] is List) {
+        for (final id in json['tenantIds'] as List) {
+          if (IdentityIds.isPresent(id?.toString())) {
+            tenantIds.add(id.toString().trim());
+          }
+        }
+      }
+      for (final id in [
+        IdentityIds.pick(json, ['tenantId']),
+        IdentityIds.pick(tenantObj, ['tenantId', 'id', 'userId']),
+      ]) {
+        if (IdentityIds.isPresent(id)) tenantIds.add(id);
+      }
       final tenantName = tenantObj?['name']?.toString() ??
           tenantObj?['fullName']?.toString() ??
           json['tenantName']?.toString() ??
@@ -303,6 +341,10 @@ class PropertyModel {
       final rentRange = rentInfoObj is Map
           ? (rentInfoObj['rentRange']?.toString().trim() ?? '')
           : '';
+      final tenantRequests = _parseRequests(json);
+      final requestCount = (json['requestCount'] as num?)?.toInt() ??
+          int.tryParse('${json['requestCount'] ?? ''}') ??
+          tenantRequests.length;
 
       return PropertyModel(
         id: json['propertyId']?.toString() ?? json['id']?.toString() ?? '',
@@ -334,16 +376,20 @@ class PropertyModel {
           (json['createdDate'] ?? json['createdAt'] ?? json['createdOn'] ?? '')
               .toString(),
         ),
+        requestCount: requestCount > 0 ? requestCount : tenantRequests.length,
+        tenantRequests: tenantRequests,
         city: addr.address
             .split(',')
             .lastWhere((s) => s.trim().isNotEmpty, orElse: () => '')
             .trim(),
         landlordId: landlordId,
+        landlordUserId: landlordUserId,
         landlordName: landlordName,
         landlordPhone: landlordPhone,
         landlordEmail: landlordEmail,
         landlordAddress: landlordAddress,
-        tenantIds: tenantIds,
+        isHotDeal: parseHotDeal(json),
+        tenantIds: tenantIds.toList(),
         primaryTenantName: tenantName,
         primaryTenantPhone: tenantPhone,
         primaryTenantEmail: tenantEmail,
@@ -359,7 +405,9 @@ class PropertyModel {
         rentPaymentDate: (json['rentPaymentDate'] as num?)?.toInt() ??
             (agreementObj?['rentPaymentDate'] as num?)?.toInt() ??
             0,
-        propertyType: json['propertyType']?.toString() ?? 'Apartment',
+        propertyType: PropertyKind.parse(
+          json['propertyType'] ?? json['propertyKind'],
+        ).label,
         category: json['category']?.toString() ??
             json['propertyCategory']?.toString() ??
             '',
@@ -367,6 +415,8 @@ class PropertyModel {
         totalBeds: (json['totalBeds'] as num?)?.toInt(),
         availableBeds: (json['availableBeds'] as num?)?.toInt(),
         isDeleted: json['isDeleted'] == true,
+        isArchived: json['isArchived'] == true,
+        deleteConfirmationPending: parseDeleteConfirmationPending(json),
       );
     } catch (e, stack) {
       AppLogger.e('PropertyModel', 'fromJson failed', e, stack);
@@ -376,6 +426,72 @@ class PropertyModel {
 
   static String get _mediaBaseUrl =>
       ConfigEnvironments.getEnvironments()['mediaBaseUrl'] ?? '';
+
+  static List<Map<String, dynamic>> _parseRequests(Map<String, dynamic> json) {
+    dynamic list = json['requests'] ??
+        json['tenantRequests'] ??
+        json['propertyRequests'] ??
+        json['requestDetails'];
+    if (list is Map) {
+      list = list['items'] ??
+          list['requests'] ??
+          list['result'] ??
+          list['data'];
+    }
+    if (list is! List) return const [];
+    final out = <Map<String, dynamic>>[];
+    for (final item in list) {
+      if (item is Map) {
+        out.add(Map<String, dynamic>.from(item));
+      }
+    }
+    return out;
+  }
+
+  static bool parseDeleteConfirmationPending(Map json) {
+    bool pending(dynamic value) {
+      if (value == true || value == 1) return true;
+      final text = '$value'.trim().toLowerCase();
+      return text == 'pending' ||
+          text == 'true' ||
+          text == '1' ||
+          text == 'yes';
+    }
+
+    if (pending(json['requiresConfirmation']) ||
+        pending(json['pendingConfirmation']) ||
+        pending(json['deleteConfirmationPending']) ||
+        pending(json['overallStatus']) ||
+        pending(json['deleteRequestStatus']) ||
+        pending(json['deletionStatus'])) {
+      return true;
+    }
+    final nested = json['deleteRequest'] ?? json['deleteRequestStatus'];
+    if (nested is Map) {
+      if (pending(nested['overallStatus']) ||
+          pending(nested['status']) ||
+          pending(nested['requiresConfirmation'])) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static bool parseHotDeal(Map json) {
+    dynamic value = json['isHotDeal'] ?? json['IsHotDeal'] ?? json['hotDeal'];
+    if (value == null) {
+      for (final key in json.keys) {
+        final name = key.toString().toLowerCase();
+        if (name == 'ishotdeal' || name == 'hotdeal') {
+          value = json[key];
+          break;
+        }
+      }
+    }
+    if (value == true || value == 1) return true;
+    final text = '$value'.trim().toLowerCase();
+    return text == 'true' || text == '1' || text == 'yes';
+  }
 
   static String _firstText(Map item, List<String> keys) {
     for (final key in keys) {
@@ -496,12 +612,9 @@ class PropertyModel {
 
   bool get isPg {
     final cat = category.trim().toLowerCase();
-    final pType = propertyType.trim().toLowerCase();
-    return cat == 'pg' ||
-        pType == 'pg' ||
-        pType == '3' ||
-        pType.contains('pg') ||
-        (totalBeds != null && totalBeds! > 0) ||
+    if (cat == 'pg') return true;
+    if (PropertyKind.parse(propertyType) == PropertyKind.pg) return true;
+    return (totalBeds != null && totalBeds! > 0) ||
         (totalRooms != null && totalRooms! > 0);
   }
 
@@ -512,29 +625,15 @@ class PropertyModel {
   }
 
   bool get isIndividual {
-    final cat = category.trim().toLowerCase();
-    final pType = propertyType.trim().toLowerCase();
     if (isPg) return false;
-    return cat == 'residential' ||
-        cat == 'individual' ||
-        cat.isEmpty ||
-        (pType != 'pg' && pType != '3');
+    final cat = category.trim().toLowerCase();
+    if (cat == 'residential' || cat == 'individual' || cat.isEmpty) {
+      return true;
+    }
+    return PropertyKind.parse(propertyType) == PropertyKind.individual;
   }
 
-  String get propertyTypeLabel {
-    switch (propertyType.trim()) {
-      case '0':
-        return 'Apartment';
-      case '1':
-        return 'House';
-      case '2':
-        return 'Villa';
-      case '3':
-        return 'PG';
-      default:
-        return propertyType.isEmpty ? 'Apartment' : propertyType;
-    }
-  }
+  String get propertyTypeLabel => PropertyKind.parse(propertyType).label;
 
   String get statusLabel {
     switch (status) {
