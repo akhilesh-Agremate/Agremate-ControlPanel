@@ -95,11 +95,16 @@ class TenantDetailView extends StatelessWidget {
                             const SizedBox(height: 24),
                             const Divider(color: AppTheme.border),
                             const SizedBox(height: 24),
-                            _buildInfoRow(Icons.email_outlined, 'Email', user.email),
-                            const SizedBox(height: 16),
-                            _buildInfoRow(Icons.phone_outlined, 'Phone', user.phoneNumber),
-                            const SizedBox(height: 16),
-                            _buildInfoRow(Icons.location_on_outlined, 'Address', user.fullAddress ?? 'N/A'),
+                            if (_kept(user.email).isNotEmpty) ...[
+                              _buildInfoRow(Icons.email_outlined, 'Email', _kept(user.email)),
+                              const SizedBox(height: 16),
+                            ],
+                            if (_kept(user.phoneNumber).isNotEmpty) ...[
+                              _buildInfoRow(Icons.phone_outlined, 'Phone', _kept(user.phoneNumber)),
+                              const SizedBox(height: 16),
+                            ],
+                            if (_kept(user.fullAddress).isNotEmpty)
+                              _buildInfoRow(Icons.location_on_outlined, 'Address', _kept(user.fullAddress)),
                           ],
                         ),
                       ),
@@ -359,6 +364,19 @@ class TenantDetailView extends StatelessWidget {
       ),
       child: const Icon(Icons.image_not_supported_rounded, color: AppTheme.textMuted, size: 32),
     );
+  }
+
+  String _kept(String? value) {
+    final text = (value ?? '').trim();
+    final key = text.toLowerCase();
+    if (text.isEmpty ||
+        key == 'n/a' ||
+        key == 'null' ||
+        key == '-' ||
+        key == '—') {
+      return '';
+    }
+    return text;
   }
 
   Widget _buildInfoRow(IconData icon, String label, String value) {

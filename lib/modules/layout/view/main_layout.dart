@@ -39,11 +39,19 @@ class MainLayout extends StatelessWidget {
         );
       }
 
-      if (auth.isSuperAdmin && !Get.isRegistered<AdminControlController>()) {
+      if (auth.canViewAdminControl &&
+          !Get.isRegistered<AdminControlController>()) {
         Get.put(AdminControlController());
       }
 
       final nav = Get.find<NavigationController>();
+      if (!auth.canOpenNavIndex(nav.currentIndex.value)) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (nav.currentIndex.value != auth.firstAllowedNavIndex) {
+            nav.currentIndex.value = auth.firstAllowedNavIndex;
+          }
+        });
+      }
       final pages = [
         const HomeView(),
         const PropertyView(),

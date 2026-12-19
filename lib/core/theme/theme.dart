@@ -57,6 +57,33 @@ class AppTheme {
   static const Color textSecondary = Color(0xFF4A6A8A);
   static const Color textMuted = Color(0xFF8AA8C8);
 
+  static const Color badgeRented = Color(0xFF15803D);
+  static const Color badgeRentedBg = Color(0xFFDCFCE7);
+  static const Color badgeAvailable = Color(0xFF16A34A);
+  static const Color badgeRequested = Color(0xFFCA8A04);
+  static const Color badgeRequestedBg = Color(0xFFFEF9C3);
+  static const Color badgeRequestedText = Color(0xFFA16207);
+  static const Color badgeBooked = Color(0xFF2563EB);
+  static const Color badgeBookedBg = Color(0xFFDBEAFE);
+  static const Color badgeBookedText = Color(0xFF1D4ED8);
+  static const Color badgeBookedBorder = Color(0xFFBFDBFE);
+  static const Color badgeSigned = Color(0xFF7C3AED);
+  static const Color badgeSignedBg = Color(0xFFEDE9FE);
+  static const Color badgeSignedText = Color(0xFF6D28D9);
+  static const Color badgePaymentPending = Color(0xFFEA580C);
+  static const Color badgePaymentPendingBg = Color(0xFFFFEDD5);
+  static const Color badgePaymentPendingText = Color(0xFFC2410C);
+  static const Color badgePreBooked = Color(0xFF0284C7);
+  static const Color badgePreBookedBg = Color(0xFFE0F2FE);
+  static const Color badgePreBookedText = Color(0xFF0369A1);
+  static const Color badgeNeutral = Color(0xFF6B7280);
+  static const Color badgeNeutralBg = Color(0xFFF3F4F6);
+  static const Color badgeNeutralText = Color(0xFF4B5563);
+  static const Color badgeNeutralBorder = Color(0xFFD1D5DB);
+  static const Color badgeUnknown = Color(0xFF9E9E9E);
+  static const Color badgeUnknownBg = Color(0xFFF5F5F5);
+  static const Color badgeUnknownText = Color(0xFF757575);
+
   static const LinearGradient sidebarGradient = LinearGradient(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,

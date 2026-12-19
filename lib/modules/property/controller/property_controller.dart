@@ -10,7 +10,9 @@ import 'package:agremate_admin/modules/property/model/property_model.dart';
 import 'package:agremate_admin/modules/property/model/property_stats_model.dart';
 import 'package:agremate_admin/modules/property/repository/property_repository.dart';
 import 'package:agremate_admin/modules/layout/controller/navigation_controller.dart';
+import 'package:agremate_admin/core/enums/property_kind.dart';
 import 'package:agremate_admin/core/utils/app_logger.dart';
+import 'package:agremate_admin/core/utils/identity_ids.dart';
 import 'package:intl/intl.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../network_utils/app_end_points.dart';
@@ -20,6 +22,8 @@ import '../view/components/property_type_dialog.dart';
 
 enum PropertyCategoryFilter { all, pg, individual }
 
+enum PropertySort { latest, nameAsc, nameDesc }
+
 class PropertyController extends GetxController {
   final PropertyRepository _repository;
   PropertyController(this._repository);
@@ -27,9 +31,13 @@ class PropertyController extends GetxController {
   final landlords = <LandlordModel>[].obs;
   final tenants = <TenantModel>[].obs;
   final properties = <PropertyModel>[].obs;
+  final deletedProperties = <PropertyModel>[].obs;
   final filteredProperties = <PropertyModel>[].obs;
   final selectedCategoryFilter = PropertyCategoryFilter.all.obs;
   final selectedStatus = ''.obs;
+  final createdFrom = Rxn<DateTime>();
+  final createdTo = Rxn<DateTime>();
+  final propertySort = PropertySort.latest.obs;
   final currentPage = 1.obs;
   final searchQuery = ''.obs;
   final isLoading = true.obs;
@@ -76,7 +84,6 @@ class PropertyController extends GetxController {
     }
   }
 
-  /// "2bhk", "2 BHK", "1-rk" -> "2BHK", "1RK"
   String normalizeBhk(String? t) =>
       (t ?? '').replaceAll(RegExp(r'[\s\-_]+'), '').toUpperCase();
 
@@ -116,16 +123,24 @@ class PropertyController extends GetxController {
     }
   }
 
-  /// Accepts an id ("1") or a name ("Apartment"). Returns '' if it can't be resolved.
+  /// Accepts an id ("0", "7") or a name ("Individual", "PG").
   String propertyTypeName(dynamic stored) {
     final s = stored?.toString().trim() ?? '';
     if (s.isEmpty) return '';
+    final kind = PropertyKind.parse(stored);
+    if (s == '${kind.value}' ||
+        s.toLowerCase() == kind.label.toLowerCase() ||
+        s.toLowerCase() == 'pg' ||
+        s.toLowerCase() == 'individual' ||
+        s.toLowerCase() == 'residential') {
+      return kind.label;
+    }
     for (final t in propertyTypes) {
       if (t['id'] == s || t['name'].toString().toLowerCase() == s.toLowerCase()) {
         return t['name'].toString();
       }
     }
-    return int.tryParse(s) == null ? s : '';
+    return int.tryParse(s) == null ? s : kind.label;
   }
 
   bool _usersLoading = false;
@@ -172,6 +187,53 @@ class PropertyController extends GetxController {
     _applyFilters();
   }
 
+  void setCreatedDateRange(DateTime from, DateTime to) {
+    final start = _day(from);
+    final end = _day(to);
+    if (end.isBefore(start)) {
+      createdFrom.value = end;
+      createdTo.value = start;
+    } else {
+      createdFrom.value = start;
+      createdTo.value = end;
+    }
+    _applyFilters();
+  }
+
+  void clearCreatedDateRange() {
+    if (createdFrom.value == null && createdTo.value == null) return;
+    createdFrom.value = null;
+    createdTo.value = null;
+    _applyFilters();
+  }
+
+  void setPropertySort(PropertySort sort) {
+    if (propertySort.value == sort) return;
+    propertySort.value = sort;
+    _applyFilters();
+  }
+
+  DateTime _day(DateTime d) {
+    final local = d.toLocal();
+    return DateTime(local.year, local.month, local.day);
+  }
+
+  DateTime? _propertyCreated(PropertyModel p) => p.createdAt ?? _createdDate(p);
+
+  List<PropertyModel> _filterByCreatedDate(List<PropertyModel> list) {
+    final from = createdFrom.value;
+    final to = createdTo.value;
+    if (from == null && to == null) return list;
+    final start = _day(from ?? to!);
+    final end = _day(to ?? from!);
+    return list.where((p) {
+      final created = _propertyCreated(p);
+      if (created == null) return false;
+      final day = _day(created);
+      return !day.isBefore(start) && !day.isAfter(end);
+    }).toList();
+  }
+
   List<PropertyModel> _categoryProperties() {
     final result = properties.toList();
     if (selectedCategoryFilter.value == PropertyCategoryFilter.pg) {
@@ -183,39 +245,46 @@ class PropertyController extends GetxController {
     return result;
   }
 
+  List<PropertyModel> _deletedForCategory() {
+    final result = deletedProperties.toList();
+    if (selectedCategoryFilter.value == PropertyCategoryFilter.pg) {
+      return result.where((p) => p.isPg).toList();
+    }
+    if (selectedCategoryFilter.value == PropertyCategoryFilter.individual) {
+      return result.where((p) => p.isIndividual).toList();
+    }
+    return result;
+  }
+
   List<MapEntry<String, int>> get statusCounts {
     final counts = <String, int>{};
-    var deleted = 0;
-    for (final p in _categoryProperties()) {
-      if (p.isDeleted) {
-        deleted++;
-        continue;
-      }
+    for (final p in _filterByCreatedDate(_categoryProperties())) {
+      if (p.isDeleted || p.isArchived) continue;
       final name = p.statusLabel.trim();
       if (name.isEmpty) continue;
       counts[name] = (counts[name] ?? 0) + 1;
     }
     final items = counts.entries.toList();
+    final deleted = _filterByCreatedDate(_deletedForCategory()).length;
     if (deleted > 0) items.add(MapEntry('Deleted', deleted));
     return items;
   }
 
   void _applyFilters({bool resetPage = true}) {
-    var result = _categoryProperties();
-
     final status = selectedStatus.value.trim();
-    if (status.isNotEmpty) {
-      if (status.toLowerCase() == 'deleted') {
-        result = result.where((p) => p.isDeleted).toList();
-      } else {
-        result = result
-            .where(
-              (p) =>
-                  !p.isDeleted &&
-                  p.statusLabel.toLowerCase() == status.toLowerCase(),
-            )
-            .toList();
-      }
+    var result = status.toLowerCase() == 'deleted'
+        ? _deletedForCategory()
+        : _categoryProperties();
+
+    if (status.isNotEmpty && status.toLowerCase() != 'deleted') {
+      result = result
+          .where(
+            (p) =>
+                !p.isDeleted &&
+                !p.isArchived &&
+                p.statusLabel.toLowerCase() == status.toLowerCase(),
+          )
+          .toList();
     }
 
     final query = searchQuery.value.trim().toLowerCase();
@@ -224,7 +293,7 @@ class PropertyController extends GetxController {
       final landlordPropertyIds = <String>{};
       for (final l in landlords) {
         if (!l.name.toLowerCase().contains(query)) continue;
-        if (l.id.isNotEmpty) landlordIds.add(l.id.toLowerCase());
+        landlordIds.addAll(IdentityIds.collect([l.id, l.userId]));
         for (final lp in l.properties) {
           if (lp.id.isNotEmpty) landlordPropertyIds.add(lp.id);
         }
@@ -233,7 +302,7 @@ class PropertyController extends GetxController {
       final tenantPropertyIds = <String>{};
       for (final t in tenants) {
         if (!t.name.toLowerCase().contains(query)) continue;
-        if (t.id.isNotEmpty) tenantIds.add(t.id.toLowerCase());
+        tenantIds.addAll(IdentityIds.collect([t.id, t.userId]));
         if (t.propertyId.isNotEmpty) tenantPropertyIds.add(t.propertyId);
       }
       result = result.where((p) {
@@ -268,12 +337,31 @@ class PropertyController extends GetxController {
             p.city.toLowerCase().contains(query) ||
             location.toLowerCase().contains(query) ||
             p.landlordName.toLowerCase().contains(query) ||
-            landlordIds.contains(p.landlordId.toLowerCase()) ||
+            IdentityIds.anyMatch(p.landlordIdentityIds, landlordIds) ||
             landlordPropertyIds.contains(p.id) ||
             (p.primaryTenantName?.toLowerCase().contains(query) ?? false) ||
             tenantLinked ||
             rawTenant;
       }).toList();
+    }
+
+    result = _filterByCreatedDate(result);
+
+    if (propertySort.value == PropertySort.nameAsc ||
+        propertySort.value == PropertySort.nameDesc) {
+      result.sort((a, b) {
+        final c = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        return propertySort.value == PropertySort.nameAsc ? c : -c;
+      });
+    } else {
+      result.sort((a, b) {
+        final ad = _propertyCreated(a);
+        final bd = _propertyCreated(b);
+        if (ad == null && bd == null) return 0;
+        if (ad == null) return 1;
+        if (bd == null) return -1;
+        return bd.compareTo(ad);
+      });
     }
 
     filteredProperties.assignAll(result);
@@ -311,6 +399,7 @@ class PropertyController extends GetxController {
       final fetched = await _repository.getAllProperties();
       final prevCount = properties.length;
       properties.assignAll(fetched);
+      await _loadDeletedProperties();
       _applyFilters(resetPage: false);
       _buildDependentLists();
       await fetchStats(force: true);
@@ -353,7 +442,7 @@ class PropertyController extends GetxController {
 
   Future<void> updateProperty(PropertyModel property, Map<String, dynamic> data) async {
     final auth = Get.find<AuthController>();
-    if (!(auth.isSuperAdmin || auth.isLandlord)) {
+    if (!auth.canEditProperties) {
       throw Exception('You do not have permission to edit properties');
     }
     final fresh = await _repository.getPropertyById(property.id);
@@ -420,14 +509,115 @@ class PropertyController extends GetxController {
     filteredProperties.refresh();
   }
 
-  Future<void> deleteProperty(String id) async {
+  final _statusBeforeMaintenance = <String, String>{};
+
+  bool _hasActiveTenant(PropertyModel property) {
+    final name = (property.primaryTenantName ?? '').trim().toLowerCase();
+    if (name.isNotEmpty && name != 'n/a' && name != 'na' && name != '-') {
+      return true;
+    }
+    if (property.tenantIds.isNotEmpty) return true;
+    if (property.occupiedUnits > 0) return true;
+    return false;
+  }
+
+  Future<void> setMaintenance(PropertyModel property, bool on) async {
+    if (Get.isRegistered<AuthController>() &&
+        !Get.find<AuthController>().canEditProperties) {
+      throw Exception('You do not have permission to edit properties');
+    }
+    final id = property.id;
+    String next;
+    if (on) {
+      if (property.status != PropertyStatus.maintenance) {
+        _statusBeforeMaintenance[id] = property.statusLabel;
+      }
+      next = 'Maintenance';
+    } else if (_hasActiveTenant(property)) {
+      final previous = _statusBeforeMaintenance[id] ?? '';
+      next = previous.isEmpty || previous == 'Maintenance' ? 'Rented' : previous;
+    } else {
+      next = 'Available';
+    }
+
     try {
-      final message = await _repository.deleteProperty(id);
+      isDetailLoading.value = true;
+      await _repository.updatePropertyStatus(id, next);
+      final detail = await _repository.getPropertyById(id);
+      if (selectedProperty.value?.id == id) {
+        selectedProperty.value = detail;
+      }
+      final index = properties.indexWhere((p) => p.id == id);
+      if (index >= 0) {
+        properties[index] = detail;
+        properties.refresh();
+        _applyFilters();
+      }
+      AppToast.success(on ? 'Property set to maintenance' : 'Maintenance turned off');
+    } catch (e) {
+      AppToast.error(e.toString().replaceFirst('Exception: ', ''));
+      rethrow;
+    } finally {
+      isDetailLoading.value = false;
+    }
+  }
+
+  Future<void> _loadDeletedProperties() async {
+    try {
+      deletedProperties.assignAll(await _repository.getDeletedProperties());
+    } catch (e) {
+      AppLogger.e('PropertyController', 'Failed to load deleted properties', e);
+      deletedProperties.clear();
+    }
+  }
+
+  Future<void> restoreProperty(String id) async {
+    try {
+      final message = await _repository.restoreProperty(id);
+      final fetched = await _repository.getAllProperties();
+      properties.assignAll(fetched);
+      await _loadDeletedProperties();
+      _applyFilters(resetPage: false);
+      closePropertyDetails();
+      AppToast.success(message);
+    } catch (e) {
+      AppToast.error(e.toString().replaceFirst('Exception: ', ''));
+    }
+  }
+
+  Future<void> deleteProperty(String id) async {
+    if (Get.isRegistered<AuthController>() &&
+        !Get.find<AuthController>().canDeleteProperties) {
+      throw Exception('You do not have permission to delete properties');
+    }
+    try {
+      final result = await _repository.deleteProperty(id);
+      final message = (result['message'] ?? '').toString();
+      if (result['requiresConfirmation'] == true) {
+        for (final p in properties) {
+          if (p.id == id) p.deleteConfirmationPending = true;
+        }
+        properties.refresh();
+        if (selectedProperty.value?.id == id) {
+          selectedProperty.value!.deleteConfirmationPending = true;
+          selectedProperty.refresh();
+        }
+        AppToast.success(
+          message.isNotEmpty
+              ? message
+              : 'Confirmation request sent.',
+        );
+        return;
+      }
       properties.removeWhere((p) => p.id == id);
       _applyFilters();
       await refreshProperties();
       closePropertyDetails();
-      AppToast.success(message);
+      AppToast.success(
+        message.isNotEmpty
+            ? message
+            : 'Property soft-deleted successfully.',
+      );
     } catch (e) {
       AppToast.error('Failed to delete property: $e');
       rethrow;
@@ -435,6 +625,10 @@ class PropertyController extends GetxController {
   }
 
   void openAddProperty({PropertyAddType type = PropertyAddType.individual}) {
+    if (Get.isRegistered<AuthController>() &&
+        !Get.find<AuthController>().canCreateProperties) {
+      return;
+    }
     addType.value = type;
     isAddOpen.value = true;
     if (amenities.isEmpty) fetchAmenities();
@@ -454,6 +648,7 @@ class PropertyController extends GetxController {
       currentPage.value = 1;
       final fetched = await _repository.getAllProperties();
       properties.assignAll(fetched);
+      await _loadDeletedProperties();
       _applyFilters();
       _buildDependentLists();
       await fetchStats(force: force || stats.value == null);
@@ -488,6 +683,36 @@ class PropertyController extends GetxController {
       final detail = await _repository.getPropertyById(id);
       selectedProperty.value = detail;
     } catch (_) {}
+  }
+
+  Future<List<Map<String, String>>> searchRegisteredLandlords(String search) {
+    return _repository.searchRegisteredLandlords(search);
+  }
+
+  Future<void> setHotDeal(PropertyModel property, bool isHotDeal) async {
+    try {
+      await _repository.updateHotDeal(property.id, isHotDeal);
+      property.isHotDeal = isHotDeal;
+      property.rawJson['isHotDeal'] = isHotDeal;
+      property.rawJson['IsHotDeal'] = isHotDeal;
+      for (final p in properties) {
+        if (p.id == property.id) {
+          p.isHotDeal = isHotDeal;
+          p.rawJson['isHotDeal'] = isHotDeal;
+          p.rawJson['IsHotDeal'] = isHotDeal;
+        }
+      }
+      properties.refresh();
+      if (selectedProperty.value?.id == property.id) {
+        selectedProperty.value!.isHotDeal = isHotDeal;
+        selectedProperty.value!.rawJson['isHotDeal'] = isHotDeal;
+        selectedProperty.value!.rawJson['IsHotDeal'] = isHotDeal;
+        selectedProperty.refresh();
+      }
+    } catch (e) {
+      AppToast.error(e.toString());
+      rethrow;
+    }
   }
 
   Future<void> createProperty(Map<String, dynamic> data) async {
@@ -638,10 +863,9 @@ class PropertyController extends GetxController {
       final created = _createdDate(p);
       propertyItems.add(MapEntry(created, 1));
 
-      final landlordKey = (p.landlordId.isNotEmpty
-          ? p.landlordId
-          : p.landlordName.trim())
-          .toLowerCase();
+      final landlordKey = p.landlordIdentityIds.isNotEmpty
+          ? p.landlordIdentityIds.first
+          : '';
       if (landlordKey.isNotEmpty) {
         final prev = landlordFirstSeen[landlordKey];
         if (!landlordFirstSeen.containsKey(landlordKey) ||
@@ -650,10 +874,7 @@ class PropertyController extends GetxController {
         }
       }
 
-      final tenantKey = (p.tenantIds.isNotEmpty
-          ? p.tenantIds.first
-          : (p.primaryTenantName ?? '').trim())
-          .toLowerCase();
+      final tenantKey = p.tenantIds.isNotEmpty ? p.tenantIds.first : '';
       if (tenantKey.isNotEmpty) {
         tenantsAcross++;
         if (uniqueTenants.add(tenantKey)) {
@@ -693,17 +914,33 @@ class PropertyController extends GetxController {
   }
 
   String _landlordKey(LandlordModel l) =>
-      '${l.id}|${l.phone.replaceAll(RegExp(r'\D'), '')}|${l.name.trim().toLowerCase()}';
+      '${l.id}|${l.userId}|${l.phone.replaceAll(RegExp(r'\D'), '')}';
   String _tenantKey(TenantModel t) =>
-      '${t.id}|${t.phone.replaceAll(RegExp(r'\D'), '')}|${t.propertyName}|${t.name}';
+      '${t.id}|${t.userId}|${t.phone.replaceAll(RegExp(r'\D'), '')}|${t.propertyId}';
+
+  bool _tenantLinkedToPropertyIds(TenantModel tenant, Set<String> propertyIds) {
+    if (IdentityIds.isPresent(tenant.propertyId) &&
+        propertyIds.contains(IdentityIds.norm(tenant.propertyId))) {
+      return true;
+    }
+    for (final property in tenant.properties) {
+      if (IdentityIds.isPresent(property.id) &&
+          propertyIds.contains(IdentityIds.norm(property.id))) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   List<LandlordModel> _applyLandlordRules(List<LandlordModel> list) {
     var out = _repository.filterLandlords(list);
     if (Get.isRegistered<AuthController>() && Get.find<AuthController>().isTenant) {
-      final names = properties.map((p) => p.landlordName.toLowerCase()).toSet();
-      final ids = properties.map((p) => p.landlordId).toSet();
+      final ids = <String>{};
+      for (final p in properties) {
+        ids.addAll(p.landlordIdentityIds);
+      }
       out = out
-          .where((l) => ids.contains(l.id) || names.contains(l.name.toLowerCase()))
+          .where((l) => IdentityIds.anyMatch([l.id, l.userId], ids))
           .toList();
     }
     return out;
@@ -712,8 +949,15 @@ class PropertyController extends GetxController {
   List<TenantModel> _applyTenantRules(List<TenantModel> list) {
     var out = _repository.filterTenants(list);
     if (Get.isRegistered<AuthController>() && Get.find<AuthController>().isLandlord) {
-      final names = properties.map((p) => p.name.toLowerCase()).toSet();
-      out = out.where((t) => names.contains(t.propertyName.toLowerCase())).toList();
+      final propertyIds = IdentityIds.collect(properties.map((p) => p.id));
+      final tenantIds = <String>{};
+      for (final p in properties) {
+        tenantIds.addAll(IdentityIds.collect(p.tenantIds));
+      }
+      out = out.where((t) {
+        if (_tenantLinkedToPropertyIds(t, propertyIds)) return true;
+        return IdentityIds.anyMatch([t.id, t.userId], tenantIds);
+      }).toList();
     }
     return out;
   }
@@ -813,15 +1057,8 @@ class PropertyController extends GetxController {
   Future<void> fetchTenants() async {
     isTenantsLoading.value = true;
     try {
-      var fetchedTenants = await _repository.getAllTenants();
-      if (Get.isRegistered<AuthController>() &&
-          Get.find<AuthController>().isLandlord) {
-        final names = properties.map((p) => p.name.toLowerCase()).toSet();
-        fetchedTenants = fetchedTenants
-            .where((t) => names.contains(t.propertyName.toLowerCase()))
-            .toList();
-      }
-      tenants.assignAll(fetchedTenants);
+      final fetchedTenants = await _repository.getAllTenants();
+      tenants.assignAll(_applyTenantRules(fetchedTenants));
     } catch (e) {
       AppLogger.e('PropertyController', 'Error fetching tenants', e);
     } finally {
@@ -832,16 +1069,8 @@ class PropertyController extends GetxController {
   Future<void> fetchLandlords() async {
     isLandlordsLoading.value = true;
     try {
-      var fetchedLandlords = await _repository.getAllLandlords();
-      if (Get.isRegistered<AuthController>() &&
-          Get.find<AuthController>().isTenant) {
-        final names = properties.map((p) => p.landlordName.toLowerCase()).toSet();
-        final ids = properties.map((p) => p.landlordId).toSet();
-        fetchedLandlords = fetchedLandlords
-            .where((l) => ids.contains(l.id) || names.contains(l.name.toLowerCase()))
-            .toList();
-      }
-      landlords.assignAll(fetchedLandlords);
+      final fetchedLandlords = await _repository.getAllLandlords();
+      landlords.assignAll(_applyLandlordRules(fetchedLandlords));
     } catch (e) {
       AppLogger.e('PropertyController', 'Error fetching landlords', e);
     } finally {
@@ -868,6 +1097,20 @@ class PropertyController extends GetxController {
       final detail = await _repository.getPropertyById(property.id);
       if (selectedProperty.value?.id == property.id) {
         if (property.isDeleted) detail.isDeleted = true;
+        if (property.deleteConfirmationPending) {
+          detail.deleteConfirmationPending = true;
+        }
+        final status = await _repository.getDeleteRequestStatus(property.id);
+        if (status != null) {
+          final overall = (status['overallStatus'] ?? '').toString().toLowerCase();
+          detail.deleteConfirmationPending = overall == 'pending';
+        }
+        for (final p in properties) {
+          if (p.id == property.id) {
+            p.deleteConfirmationPending = detail.deleteConfirmationPending;
+          }
+        }
+        properties.refresh();
         selectedProperty.value = detail;
       }
     } catch (e) {

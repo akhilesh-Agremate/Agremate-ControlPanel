@@ -4,14 +4,16 @@ import 'package:agremate_admin/modules/service_request/model/service_request_mod
 import 'package:agremate_admin/modules/property/controller/property_controller.dart';
 import 'package:agremate_admin/modules/services/repository/services_repository.dart';
 import 'package:intl/intl.dart';
+import '../model/contact_unlock_model.dart';
 import '../model/dashboard_overview_model.dart';
 import '../model/registered_user_models.dart';
 import '../model/rent_collection_model.dart';
 import '../model/rental_agreement_item.dart';
-import '../model/subscription_model.dart';
 import '../model/support_ticket_model.dart';
 import '../repository/dashboard_repository.dart';
+import 'package:agremate_admin/modules/tenant/model/tenant_model.dart';
 import 'package:agremate_admin/core/utils/app_logger.dart';
+import 'package:agremate_admin/core/utils/identity_ids.dart';
 import 'package:agremate_admin/core/constants/app_strings.dart';
 import '../repository/rental_agreement_repository.dart';
 import '../repository/support_ticket_repository.dart';
@@ -34,14 +36,6 @@ class HomeController extends GetxController {
   final pendingPayments = <RentCollectionModel>[].obs;
   final isPendingPaymentsLoading = false.obs;
   final pendingPaymentsError = ''.obs;
-  final showSubscriptionDetails = false.obs;
-  final subscriptions = <SubscriptionModel>[].obs;
-  final isSubscriptionsLoading = false.obs;
-  final subscriptionsError = ''.obs;
-  final showExpiredSubscriptionDetails = false.obs;
-  final expiredSubscriptions = <SubscriptionModel>[].obs;
-  final isExpiredSubscriptionsLoading = false.obs;
-  final expiredSubscriptionsError = ''.obs;
   final showRegisteredUsersDetails = false.obs;
   final registeredUsersTab = 1.obs;
   final registeredLandlords = <RegisteredLandlordItem>[].obs;
@@ -50,10 +44,19 @@ class HomeController extends GetxController {
   final registeredUsersError = ''.obs;
   final isLoadingMoreTenants = false.obs;
   final isLoadingMoreLandlords = false.obs;
+  final registeredLandlordPage = 1.obs;
+  final registeredTenantPage = 1.obs;
   int _tenantsLoadToken = 0;
-  static const tenantPageSize = 50;
-  static const landlordPageSize = 50;
+  static const registeredUsersPageSize = 48;
+  static const tenantPageSize = registeredUsersPageSize;
+  static const landlordPageSize = registeredUsersPageSize;
   static const _maxPages = 1000;
+  int _landlordApiPage = 0;
+  int _tenantApiPage = 0;
+  bool _landlordHasMore = true;
+  bool _tenantHasMore = true;
+  final _landlordSeen = <String>{};
+  final _tenantSeen = <String>{};
   static const _zeroGuid = '00000000-0000-0000-0000-000000000000';
   final _rentalRepo = RentalAgreementRepository();
   final rentalAgreements = <RentalAgreementItem>[].obs;
@@ -61,6 +64,17 @@ class HomeController extends GetxController {
   final rentalAgreementsError = ''.obs;
   final showRentalAgreements = false.obs;
   final rentalAgreementFilter = 'All'.obs;
+  final showContactUnlocks = false.obs;
+  final contactUnlocks = <ContactUnlockItem>[].obs;
+  final isContactUnlocksLoading = false.obs;
+  final contactUnlocksError = ''.obs;
+  final contactUnlockPage = 1.obs;
+  final contactUnlockCount = 0.obs;
+  final contactUnlockHasMore = false.obs;
+  final contactUnlockFilter = ''.obs;
+  static const contactUnlockPageSize = 50;
+  final List<ContactUnlockItem> _contactUnlockAll = [];
+  bool _contactUnlockLocal = false;
 
   final List<String> periods = [
     'This Month',
@@ -164,6 +178,95 @@ class HomeController extends GetxController {
   }
 
   void closeRentalAgreementDetails() => showRentalAgreements.value = false;
+
+  void openContactUnlocks() {
+    contactUnlockPage.value = 1;
+    contactUnlockFilter.value = '';
+    _contactUnlockLocal = false;
+    _contactUnlockAll.clear();
+    showContactUnlocks.value = true;
+    fetchContactUnlocks();
+  }
+
+  void closeContactUnlocks() => showContactUnlocks.value = false;
+
+  Future<void> setContactUnlockPage(int page) async {
+    if (page < 1 || page == contactUnlockPage.value) return;
+    if (page > contactUnlockPageCount) return;
+    contactUnlockPage.value = page;
+    if (_contactUnlockLocal) {
+      _showContactUnlockPage();
+      return;
+    }
+    await fetchContactUnlocks();
+  }
+
+  int get contactUnlockPageCount {
+    final total = contactUnlockCount.value;
+    if (total <= 0) return 1;
+    final pages = (total / contactUnlockPageSize).ceil();
+    if (contactUnlockHasMore.value && contactUnlockPage.value >= pages) {
+      return contactUnlockPage.value + 1;
+    }
+    return pages;
+  }
+
+  void _showContactUnlockPage() {
+    final start = (contactUnlockPage.value - 1) * contactUnlockPageSize;
+    if (start >= _contactUnlockAll.length) {
+      contactUnlocks.clear();
+      return;
+    }
+    var end = start + contactUnlockPageSize;
+    if (end > _contactUnlockAll.length) end = _contactUnlockAll.length;
+    contactUnlocks.assignAll(_contactUnlockAll.sublist(start, end));
+    contactUnlockHasMore.value = end < _contactUnlockAll.length;
+  }
+
+  Future<void> fetchContactUnlocks() async {
+    try {
+      contactUnlocksError.value = '';
+      isContactUnlocksLoading.value = true;
+      final data = await _dashboardRepo.getContactUnlocks(
+        page: _contactUnlockLocal ? 1 : contactUnlockPage.value,
+        pageSize: contactUnlockPageSize,
+      );
+      final items = data['items'];
+      final list = items is List
+          ? items.whereType<ContactUnlockItem>().toList()
+          : <ContactUnlockItem>[];
+      final reported = data['count'] is int ? data['count'] as int : list.length;
+
+      if (list.length > contactUnlockPageSize) {
+        _contactUnlockLocal = true;
+        _contactUnlockAll
+          ..clear()
+          ..addAll(list);
+        contactUnlockCount.value =
+            reported > list.length ? reported : list.length;
+        _showContactUnlockPage();
+        return;
+      }
+
+      _contactUnlockLocal = false;
+      _contactUnlockAll.clear();
+      if (list.isEmpty && contactUnlockPage.value > 1) {
+        contactUnlockPage.value = contactUnlockPage.value - 1;
+        contactUnlockHasMore.value = false;
+        return;
+      }
+      contactUnlocks.assignAll(list);
+      contactUnlockCount.value = reported < list.length ? list.length : reported;
+      final shownUntil = contactUnlockPage.value * contactUnlockPageSize;
+      contactUnlockHasMore.value = contactUnlockCount.value > shownUntil;
+    } catch (e, st) {
+      AppLogger.e('HomeController', 'Fetch contact unlocks failed', e, st);
+      contactUnlocksError.value = 'Failed to load contact unlocks.';
+      contactUnlocks.clear();
+    } finally {
+      isContactUnlocksLoading.value = false;
+    }
+  }
 
   final _supportRepo = SupportTicketRepository();
   final showSupportDetails = false.obs;
@@ -285,14 +388,51 @@ class HomeController extends GetxController {
     }
   }
 
+  Worker? _permissionsWorker;
+  var _homeApisRequested = false;
+
+  bool get _canViewHome {
+    if (!Get.isRegistered<AuthController>()) return false;
+    final auth = Get.find<AuthController>();
+    return auth.isLoggedIn.value && auth.canViewHome;
+  }
+
   @override
   void onInit() {
     super.onInit();
+    ensureHomeLoaded();
+    if (Get.isRegistered<AuthController>()) {
+      _permissionsWorker = ever(
+        Get.find<AuthController>().permissions,
+        (_) => ensureHomeLoaded(),
+      );
+    }
+  }
+
+  @override
+  void onClose() {
+    _permissionsWorker?.dispose();
+    super.onClose();
+  }
+
+  void ensureHomeLoaded() {
+    if (!_canViewHome) {
+      _homeApisRequested = false;
+      isOverviewLoading.value = false;
+      isLoading.value = false;
+      return;
+    }
+    if (_homeApisRequested) return;
+    _homeApisRequested = true;
     fetchOverview();
     fetchRecentActivity();
   }
 
   Future<void> fetchOverview() async {
+    if (!_canViewHome) {
+      isOverviewLoading.value = false;
+      return;
+    }
     try {
       AppLogger.i('HomeController', 'Fetch overview started');
       isOverviewLoading.value = true;
@@ -331,6 +471,10 @@ class HomeController extends GetxController {
   }
 
   Future<void> fetchRecentActivity() async {
+    if (!_canViewHome) {
+      isLoading.value = false;
+      return;
+    }
     try {
       AppLogger.i('HomeController', 'Fetch recent activity started');
       isLoading.value = true;
@@ -355,6 +499,11 @@ class HomeController extends GetxController {
               'createdDate': _formatDateString(
                 item['createdDate'] ?? item['createdAt'],
               ),
+              'imageUrl': (item['thumbnailUrl'] ??
+                      item['imageUrl'] ??
+                      item['propertyImageUrl'] ??
+                      '')
+                  .toString(),
               'type': 'rent',
             };
           }).toList(),
@@ -536,34 +685,26 @@ class HomeController extends GetxController {
     if (!auth.isRestrictedRole) return items;
 
     final propertyIds = <String>{};
-    final propertyNames = <String>{};
     if (Get.isRegistered<PropertyController>()) {
       for (final p in Get.find<PropertyController>().properties) {
-        if (p.id.isNotEmpty) propertyIds.add(p.id);
-        if (p.name.isNotEmpty) propertyNames.add(p.name.toLowerCase());
+        if (IdentityIds.isPresent(p.id)) propertyIds.add(IdentityIds.norm(p.id));
       }
     }
-    final userName = auth.userName.value.trim().toLowerCase();
     return items.where((item) {
       final propertyId = (item['id'] ?? item['propertyId'] ?? '').toString();
-      final propertyName =
-          (item['propertyName'] ?? item['title'] ?? '').toString().toLowerCase();
-      if (propertyId.isNotEmpty && propertyIds.contains(propertyId)) {
-        return true;
-      }
-      if (propertyName.isNotEmpty && propertyNames.contains(propertyName)) {
-        return true;
-      }
+      if (IdentityIds.anyMatch([propertyId], propertyIds)) return true;
       if (auth.isLandlord &&
-          userName.isNotEmpty &&
-          (item['landlordName'] ?? '').toString().trim().toLowerCase() ==
-              userName) {
+          IdentityIds.anyMatch(auth.identityIds, [
+            item['landlordId']?.toString(),
+            item['userId']?.toString(),
+          ])) {
         return true;
       }
       if (auth.isTenant &&
-          userName.isNotEmpty &&
-          (item['tenantName'] ?? '').toString().trim().toLowerCase() ==
-              userName) {
+          IdentityIds.anyMatch(auth.identityIds, [
+            item['tenantId']?.toString(),
+            item['userId']?.toString(),
+          ])) {
         return true;
       }
       return false;
@@ -667,16 +808,10 @@ class HomeController extends GetxController {
     final phone = auth.userPhone.value.trim().isNotEmpty
         ? auth.userPhone.value.trim()
         : auth.phoneNumber.value.trim();
-    final userName = auth.userName.value.trim().toLowerCase();
-
-    final propertyNames = <String>{};
     final propertyIds = <String>{};
     if (Get.isRegistered<PropertyController>()) {
       for (final p in Get.find<PropertyController>().properties) {
-        if (p.id.isNotEmpty) propertyIds.add(p.id);
-        if (p.name.trim().isNotEmpty) {
-          propertyNames.add(p.name.trim().toLowerCase());
-        }
+        if (IdentityIds.isPresent(p.id)) propertyIds.add(IdentityIds.norm(p.id));
       }
     }
 
@@ -686,9 +821,11 @@ class HomeController extends GetxController {
           await _dashboardRepo.getRegisteredLandlords(pageSize: 500);
       RegisteredLandlordItem? mine;
       for (final landlord in landlords) {
-        if (_samePhone(landlord.phone, phone) ||
-            (userName.isNotEmpty &&
-                landlord.name.trim().toLowerCase() == userName)) {
+        if (IdentityIds.anyMatch(auth.identityIds, [
+              landlord.id,
+              landlord.userId,
+            ]) ||
+            _samePhone(landlord.phone, phone)) {
           mine = landlord;
           break;
         }
@@ -696,15 +833,17 @@ class HomeController extends GetxController {
       if (mine != null) {
         userCount = 1;
         for (final property in mine.properties) {
-          if (property.name.trim().isNotEmpty) {
-            propertyNames.add(property.name.trim().toLowerCase());
+          if (IdentityIds.isPresent(property.id)) {
+            propertyIds.add(IdentityIds.norm(property.id));
           }
         }
         final seen = <String>{};
         for (final tenant in mine.tenants) {
-          final key = tenant.phone.trim().isNotEmpty
-              ? _digits(tenant.phone)
-              : tenant.id;
+          final key = IdentityIds.isPresent(tenant.userId)
+              ? tenant.userId
+              : (IdentityIds.isPresent(tenant.id)
+                  ? tenant.id
+                  : _digits(tenant.phone));
           if (key.isNotEmpty && seen.add(key)) userCount++;
         }
       }
@@ -713,21 +852,30 @@ class HomeController extends GetxController {
       final seenTenants = <String>{};
       if (mine != null) {
         for (final tenant in mine.tenants) {
-          final key = tenant.phone.trim().isNotEmpty
-              ? _digits(tenant.phone)
-              : tenant.id;
+          final key = IdentityIds.isPresent(tenant.userId)
+              ? tenant.userId
+              : (IdentityIds.isPresent(tenant.id)
+                  ? tenant.id
+                  : _digits(tenant.phone));
           if (key.isNotEmpty) seenTenants.add(key);
         }
       }
       for (final tenant in tenants) {
-        final name = tenant.propertyName.trim().toLowerCase();
-        if (name.isEmpty || !propertyNames.contains(name)) continue;
-        final key = tenant.phone.trim().isNotEmpty
-            ? _digits(tenant.phone)
-            : tenant.id;
+        final linkedIds = IdentityIds.collect([
+          tenant.propertyId,
+          ...tenant.properties.map((p) => p.id),
+        ]);
+        if (linkedIds.isEmpty || !IdentityIds.anyMatch(linkedIds, propertyIds)) {
+          continue;
+        }
+        final key = IdentityIds.isPresent(tenant.userId)
+            ? tenant.userId
+            : (IdentityIds.isPresent(tenant.id)
+                ? tenant.id
+                : _digits(tenant.phone));
         if (key.isNotEmpty && seenTenants.add(key)) userCount++;
       }
-      if (userCount == 0 && (mine != null || propertyNames.isNotEmpty)) {
+      if (userCount == 0 && (mine != null || propertyIds.isNotEmpty)) {
         userCount = 1;
       }
     } catch (e) {
@@ -741,14 +889,14 @@ class HomeController extends GetxController {
       final requests = data['requests'];
       if (requests is List<ServiceRequestModel>) {
         for (final request in requests) {
-          final propertyName = request.propertyName.trim().toLowerCase();
-          final matchesProperty =
-              (request.propertyId.isNotEmpty &&
-                  propertyIds.contains(request.propertyId)) ||
-              (propertyName.isNotEmpty && propertyNames.contains(propertyName));
-          final matchesName = userName.isNotEmpty &&
-              request.landlordName.trim().toLowerCase() == userName;
-          if (!matchesProperty && !matchesName) continue;
+          final matchesProperty = IdentityIds.anyMatch(
+            [request.propertyId],
+            propertyIds,
+          );
+          final matchesLandlord = IdentityIds.anyMatch(auth.identityIds, [
+            request.landlordId,
+          ]);
+          if (!matchesProperty && !matchesLandlord) continue;
           final status = request.status.trim().toLowerCase();
           final done = status == 'completed' ||
               status == 'closed' ||
@@ -768,11 +916,7 @@ class HomeController extends GetxController {
       final agreements =
           await _rentalRepo.getRentalAgreements(page: 1, pageSize: 500);
       for (final agreement in agreements) {
-        final propertyName = agreement.propertyName.trim().toLowerCase();
-        final landlordName = agreement.landlordName.trim().toLowerCase();
-        if (propertyName.isNotEmpty && propertyNames.contains(propertyName)) {
-          agreementCount++;
-        } else if (userName.isNotEmpty && landlordName == userName) {
+        if (IdentityIds.anyMatch([agreement.propertyId], propertyIds)) {
           agreementCount++;
         }
       }
@@ -849,54 +993,6 @@ class HomeController extends GetxController {
     }
   }
 
-  Future<void> openSubscriptionDetails() async {
-    showSubscriptionDetails.value = true;
-    await fetchSubscriptions();
-  }
-
-  void closeSubscriptionDetails() {
-    showSubscriptionDetails.value = false;
-    subscriptionsError.value = '';
-  }
-
-  Future<void> fetchSubscriptions() async {
-    try {
-      isSubscriptionsLoading.value = true;
-      subscriptionsError.value = '';
-      final fetched = await _dashboardRepo.getSubscriptions();
-      subscriptions.assignAll(fetched);
-    } catch (e) {
-      subscriptionsError.value = 'Failed to load subscriptions.';
-      subscriptions.clear();
-    } finally {
-      isSubscriptionsLoading.value = false;
-    }
-  }
-
-  Future<void> openExpiredSubscriptionDetails() async {
-    showExpiredSubscriptionDetails.value = true;
-    await fetchExpiredSubscriptions();
-  }
-
-  void closeExpiredSubscriptionDetails() {
-    showExpiredSubscriptionDetails.value = false;
-    expiredSubscriptionsError.value = '';
-  }
-
-  Future<void> fetchExpiredSubscriptions() async {
-    try {
-      isExpiredSubscriptionsLoading.value = true;
-      expiredSubscriptionsError.value = '';
-      final fetched = await _dashboardRepo.getExpiredSubscriptions();
-      expiredSubscriptions.assignAll(fetched);
-    } catch (e) {
-      expiredSubscriptionsError.value = 'Failed to load expired subscriptions.';
-      expiredSubscriptions.clear();
-    } finally {
-      isExpiredSubscriptionsLoading.value = false;
-    }
-  }
-
   List<ServiceRequestModel> _visibleServiceRequests(
     List<ServiceRequestModel> items,
   ) {
@@ -905,31 +1001,20 @@ class HomeController extends GetxController {
     if (!auth.isRestrictedRole) return items;
 
     final propertyIds = <String>{};
-    final propertyNames = <String>{};
     if (Get.isRegistered<PropertyController>()) {
       for (final p in Get.find<PropertyController>().properties) {
-        if (p.id.isNotEmpty) propertyIds.add(p.id);
-        if (p.name.isNotEmpty) propertyNames.add(p.name.toLowerCase());
+        if (IdentityIds.isPresent(p.id)) propertyIds.add(IdentityIds.norm(p.id));
       }
     }
 
-    final userName = auth.userName.value.trim().toLowerCase();
     return items.where((r) {
-      if (r.propertyId.isNotEmpty && propertyIds.contains(r.propertyId)) {
-        return true;
-      }
-      if (r.propertyName.isNotEmpty &&
-          propertyNames.contains(r.propertyName.toLowerCase())) {
-        return true;
-      }
+      if (IdentityIds.anyMatch([r.propertyId], propertyIds)) return true;
       if (auth.isLandlord &&
-          userName.isNotEmpty &&
-          r.landlordName.trim().toLowerCase() == userName) {
+          IdentityIds.anyMatch(auth.identityIds, [r.landlordId])) {
         return true;
       }
       if (auth.isTenant &&
-          userName.isNotEmpty &&
-          r.tenantName.trim().toLowerCase() == userName) {
+          IdentityIds.anyMatch(auth.identityIds, [r.tenantId, r.tenantUserId])) {
         return true;
       }
       return false;
@@ -944,35 +1029,24 @@ class HomeController extends GetxController {
     if (!auth.isRestrictedRole) return items;
 
     final propertyIds = <String>{};
-    final propertyNames = <String>{};
     if (Get.isRegistered<PropertyController>()) {
       for (final p in Get.find<PropertyController>().properties) {
-        if (p.id.isNotEmpty) propertyIds.add(p.id);
-        if (p.name.isNotEmpty) propertyNames.add(p.name.toLowerCase());
+        if (IdentityIds.isPresent(p.id)) propertyIds.add(IdentityIds.norm(p.id));
       }
     }
 
-    final userId = auth.userId.value;
-    final userName = auth.userName.value.trim().toLowerCase();
     return items.where((item) {
-      if (propertyIds.contains(item.propertyId)) return true;
-      if (propertyNames.contains(item.propertyName.toLowerCase())) return true;
-      if (auth.isLandlord) {
-        if (userId.isNotEmpty && item.landlordId == userId) return true;
-        if (userName.isNotEmpty &&
-            item.landlordName.toLowerCase() == userName) {
-          return true;
-        }
+      if (IdentityIds.anyMatch([item.propertyId], propertyIds)) return true;
+      if (auth.isLandlord &&
+          IdentityIds.anyMatch(auth.identityIds, [item.landlordId])) {
+        return true;
       }
-      if (auth.isTenant) {
-        if (userId.isNotEmpty && item.tenantId == userId) return true;
-        if (userName.isNotEmpty &&
-            item.tenantName.toLowerCase() == userName) {
-          return true;
-        }
+      if (auth.isTenant &&
+          IdentityIds.anyMatch(auth.identityIds, [item.tenantId])) {
+        return true;
       }
       return false;
-          }).toList();
+    }).toList();
   }
 
   int get registeredLandlordCount {
@@ -1003,10 +1077,18 @@ class HomeController extends GetxController {
   Future<void> openRegisteredUsersDetails() async {
     showRegisteredUsersDetails.value = true;
     registeredUsersTab.value = 1;
+    registeredLandlordPage.value = 1;
+    registeredTenantPage.value = 1;
     await fetchRegisteredUsers();
   }
 
   final isTabSwitching = false.obs;
+
+  Future<List<TenantPropertyModel>> fetchRegisteredTenantProperties(
+    RegisteredTenantItem item,
+  ) async {
+    return item.properties.whereType<TenantPropertyModel>().toList();
+  }
 
   Future<void> switchRegisteredUsersTab(int tab) async {
     if (registeredUsersTab.value == tab) return;
@@ -1024,55 +1106,166 @@ class HomeController extends GetxController {
     registeredUsersError.value = '';
   }
 
+  int get landlordUiPageCount {
+    final total = registeredLandlordCount;
+    final loaded = registeredLandlords.length;
+    final n = total > loaded ? total : loaded;
+    if (n <= 0) return 1;
+    return (n / registeredUsersPageSize).ceil();
+  }
+
+  int get tenantUiPageCount {
+    final total = registeredTenantCount;
+    final loaded = registeredTenants.length;
+    final n = total > loaded ? total : loaded;
+    if (n <= 0) return 1;
+    return (n / registeredUsersPageSize).ceil();
+  }
+
+  List<RegisteredLandlordItem> get pagedRegisteredLandlords {
+    final start =
+        (registeredLandlordPage.value - 1) * registeredUsersPageSize;
+    if (start < 0 || start >= registeredLandlords.length) {
+      return const <RegisteredLandlordItem>[];
+    }
+    return registeredLandlords
+        .skip(start)
+        .take(registeredUsersPageSize)
+        .toList();
+  }
+
+  List<RegisteredTenantItem> get pagedRegisteredTenants {
+    final start = (registeredTenantPage.value - 1) * registeredUsersPageSize;
+    if (start < 0 || start >= registeredTenants.length) {
+      return const <RegisteredTenantItem>[];
+    }
+    return registeredTenants.skip(start).take(registeredUsersPageSize).toList();
+  }
+
+  Future<void> setRegisteredLandlordPage(int page) async {
+    if (page < 1) return;
+    await _ensureLandlordsForUiPage(page);
+    final max = landlordUiPageCount;
+    registeredLandlordPage.value = page > max ? max : page;
+  }
+
+  Future<void> setRegisteredTenantPage(int page) async {
+    if (page < 1) return;
+    await _ensureTenantsForUiPage(page);
+    final max = tenantUiPageCount;
+    registeredTenantPage.value = page > max ? max : page;
+  }
+
+  Future<void> _ensureLandlordsForUiPage(int uiPage) async {
+    final needed = uiPage * registeredUsersPageSize;
+    if (registeredLandlords.length >= needed || !_landlordHasMore) return;
+    isLoadingMoreLandlords.value = true;
+    try {
+      while (registeredLandlords.length < needed &&
+          _landlordHasMore &&
+          _landlordApiPage < _maxPages) {
+        _landlordApiPage++;
+        final more = await _loadLandlordPage(
+          _landlordApiPage,
+          registeredLandlords,
+          _landlordSeen,
+        );
+        registeredLandlords.refresh();
+        if (!more) {
+          _landlordHasMore = false;
+          break;
+        }
+      }
+    } finally {
+      isLoadingMoreLandlords.value = false;
+    }
+  }
+
+  Future<void> _ensureTenantsForUiPage(int uiPage) async {
+    final needed = uiPage * registeredUsersPageSize;
+    if (registeredTenants.length >= needed || !_tenantHasMore) return;
+    isLoadingMoreTenants.value = true;
+    try {
+      while (registeredTenants.length < needed &&
+          _tenantHasMore &&
+          _tenantApiPage < _maxPages) {
+        _tenantApiPage++;
+        final more = await _loadTenantPage(
+          _tenantApiPage,
+          registeredTenants,
+          _tenantSeen,
+        );
+        registeredTenants.refresh();
+        if (!more) {
+          _tenantHasMore = false;
+          break;
+        }
+      }
+    } finally {
+      isLoadingMoreTenants.value = false;
+    }
+  }
+
   Future<void> fetchRegisteredUsers({bool force = false}) async {
     if (!force &&
         registeredLandlords.isNotEmpty &&
         registeredTenants.isNotEmpty) {
       return;
     }
-    final token = ++_tenantsLoadToken;
-    final all = <RegisteredTenantItem>[];
-    final seen = <String>{};
-    final allLandlords = <RegisteredLandlordItem>[];
-    final seenLandlords = <String>{};
-    var hasMore = false;
-    var hasMoreLandlords = false;
+    ++_tenantsLoadToken;
+    _landlordSeen.clear();
+    _tenantSeen.clear();
+    _landlordApiPage = 0;
+    _tenantApiPage = 0;
+    _landlordHasMore = true;
+    _tenantHasMore = true;
+    registeredLandlordPage.value = 1;
+    registeredTenantPage.value = 1;
     try {
       isRegisteredUsersLoading.value = true;
       isLoadingMoreTenants.value = false;
       isLoadingMoreLandlords.value = false;
       registeredUsersError.value = '';
+      registeredLandlords.clear();
       registeredTenants.clear();
 
-      hasMoreLandlords = await _loadLandlordPage(1, allLandlords, seenLandlords);
+      _landlordApiPage = 1;
+      _landlordHasMore =
+          await _loadLandlordPage(1, registeredLandlords, _landlordSeen);
       if (_isLoggedInLandlord) {
-        for (var page = 2; hasMoreLandlords && page <= _maxPages; page++) {
-          hasMoreLandlords = await _loadLandlordPage(
+        for (var page = 2; _landlordHasMore && page <= _maxPages; page++) {
+          _landlordApiPage = page;
+          _landlordHasMore = await _loadLandlordPage(
             page,
-            allLandlords,
-            seenLandlords,
+            registeredLandlords,
+            _landlordSeen,
           );
         }
-        hasMoreLandlords = false;
+        _landlordHasMore = false;
       }
-      registeredLandlords.assignAll(allLandlords);
+      registeredLandlords.refresh();
 
       try {
-        hasMore = await _loadTenantPage(1, all, seen);
+        _tenantApiPage = 1;
+        _tenantHasMore =
+            await _loadTenantPage(1, registeredTenants, _tenantSeen);
         if (_isLoggedInLandlord) {
-          for (var page = 2; hasMore && page <= _maxPages; page++) {
-            hasMore = await _loadTenantPage(page, all, seen);
+          for (var page = 2; _tenantHasMore && page <= _maxPages; page++) {
+            _tenantApiPage = page;
+            _tenantHasMore =
+                await _loadTenantPage(page, registeredTenants, _tenantSeen);
           }
-          hasMore = false;
+          _tenantHasMore = false;
         }
       } catch (_) {
-        all.clear();
-        hasMore = false;
+        registeredTenants.clear();
+        _tenantHasMore = false;
       }
 
-      registeredTenants.assignAll(all);
+      registeredTenants.refresh();
       if (registeredTenants.isEmpty) {
         registeredTenants.assignAll(_uniqueTenantsFromLandlords());
+        _tenantHasMore = false;
       }
       _keepLoggedInLandlord();
     } catch (e, st) {
@@ -1080,17 +1273,10 @@ class HomeController extends GetxController {
       registeredUsersError.value = 'Unable to load registered users.';
       registeredLandlords.clear();
       registeredTenants.clear();
-      hasMore = false;
-      hasMoreLandlords = false;
+      _landlordHasMore = false;
+      _tenantHasMore = false;
     } finally {
       isRegisteredUsersLoading.value = false;
-    }
-
-    if (hasMore && token == _tenantsLoadToken) {
-      _loadRemainingTenants(token, all, seen);
-    }
-    if (hasMoreLandlords && token == _tenantsLoadToken) {
-      _loadRemainingLandlords(token, allLandlords, seenLandlords);
     }
   }
 
@@ -1189,37 +1375,41 @@ class HomeController extends GetxController {
     final phone = auth.userPhone.value.trim().isNotEmpty
         ? auth.userPhone.value.trim()
         : auth.phoneNumber.value.trim();
-    final name = auth.userName.value.trim().toLowerCase();
 
     final mine = registeredLandlords.where((landlord) {
-      if (phone.isNotEmpty && _samePhone(landlord.phone, phone)) return true;
-      if (name.isNotEmpty && landlord.name.trim().toLowerCase() == name) {
+      if (IdentityIds.anyMatch(auth.identityIds, [
+        landlord.id,
+        landlord.userId,
+      ])) {
         return true;
       }
+      if (phone.isNotEmpty && _samePhone(landlord.phone, phone)) return true;
       return false;
     }).toList();
     registeredLandlords.assignAll(mine);
 
-    final propertyNames = <String>{};
+    final propertyIds = <String>{};
     for (final landlord in mine) {
       for (final property in landlord.properties) {
-        if (property.name.trim().isNotEmpty) {
-          propertyNames.add(property.name.trim().toLowerCase());
+        if (IdentityIds.isPresent(property.id)) {
+          propertyIds.add(IdentityIds.norm(property.id));
         }
       }
     }
     if (Get.isRegistered<PropertyController>()) {
       for (final property in Get.find<PropertyController>().properties) {
-        if (property.name.trim().isNotEmpty) {
-          propertyNames.add(property.name.trim().toLowerCase());
+        if (IdentityIds.isPresent(property.id)) {
+          propertyIds.add(IdentityIds.norm(property.id));
         }
       }
     }
 
     registeredTenants.assignAll(
       registeredTenants.where((tenant) {
-        final propertyName = tenant.propertyName.trim().toLowerCase();
-        return propertyName.isNotEmpty && propertyNames.contains(propertyName);
+        return IdentityIds.anyMatch([
+          tenant.propertyId,
+          ...tenant.properties.map((p) => p.id),
+        ], propertyIds);
       }).toList(),
     );
     if (registeredTenants.isEmpty && mine.isNotEmpty) {

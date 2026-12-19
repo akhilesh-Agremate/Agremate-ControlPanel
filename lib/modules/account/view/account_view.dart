@@ -6,6 +6,7 @@ import 'package:agremate_admin/core/theme/theme.dart';
 import 'package:agremate_admin/modules/account/controller/account_controller.dart';
 import 'package:agremate_admin/modules/auth/controller/auth_controller.dart';
 import 'package:agremate_admin/core/widgets/glass_card.dart';
+import 'package:agremate_admin/core/widgets/user_avatar.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../layout/view/components/app_footer.dart';
 import '../model/account_model.dart';
@@ -44,7 +45,7 @@ class AccountView extends StatelessWidget {
             const SizedBox(height: 24),
             if (editing) _EditForm(ac: ac) else _ProfileDetails(user: user),
             if (auth.isSuperAdmin) ...[
-              const SizedBox(height: 32),
+              const SizedBox(height: 20),
               const _RegisterNewAccount(),
             ],
             const SizedBox(height: 24),
@@ -92,7 +93,7 @@ class AccountView extends StatelessWidget {
                 },
                 child: const Text(
                   AppStrings.logout,
-                  style: TextStyle(color: Colors.white),
+                  style: TextStyle(color: AppTheme.brandWhite),
                 ),
               ),
             ],
@@ -101,10 +102,8 @@ class AccountView extends StatelessWidget {
   }
 }
 
-const _cardBorder = Color(0xFFD6E6FA);
-
-BoxDecoration _whiteCard({Color border = _cardBorder}) => BoxDecoration(
-  color: Colors.white,
+BoxDecoration _whiteCard({Color border = AppTheme.border}) => BoxDecoration(
+  color: AppTheme.brandWhite,
   borderRadius: BorderRadius.circular(18),
   border: Border.all(color: border),
 );
@@ -160,42 +159,32 @@ class _ProfileBanner extends StatelessWidget {
   });
 
   @override
-  @override
   Widget build(BuildContext context) {
     final phone = MediaQuery.sizeOf(context).width < 600;
 
     return Container(
-      padding: EdgeInsets.all(phone ? 16 : 24),
+      padding: EdgeInsets.symmetric(horizontal: phone ? 16 : 22, vertical: phone ? 16 : 18),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: _cardBorder),
-        gradient: const LinearGradient(
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-          colors: [Color(0xFFEAF3FF), Color(0xFFF4F8FF)],
-        ),
+        border: Border.all(color: AppTheme.border),
+        gradient: AppTheme.cardGradient,
       ),
       child: LayoutBuilder(builder: (context, c) {
         final narrow = c.maxWidth < 560;
 
-        final avatar = Container(
-          width: narrow ? 64 : 80,
-          height: narrow ? 64 : 80,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: const Color(0xFFD3E6FB),
-            border: Border.all(
-                color: AppTheme.accentBlue.withValues(alpha: 0.35), width: 2),
-          ),
-          child: Icon(Icons.person_rounded,
-              color: AppTheme.accentBlue, size: narrow ? 32 : 40),
+        final avatarSize = narrow ? 56.0 : 64.0;
+        final avatar = UserAvatar(
+          name: user.name,
+          imageUrl: user.profilePictureUrl,
+          size: avatarSize,
+          color: AppTheme.brandSteelBlue,
         );
 
         final info = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(_na(user.name),
-                style: AppTheme.heading1,
+                style: AppTheme.heading2.copyWith(fontSize: narrow ? 20 : 24),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis),
             const SizedBox(height: 8),
@@ -237,8 +226,8 @@ class _ProfileBanner extends StatelessWidget {
           style: ElevatedButton.styleFrom(
             backgroundColor:
             isEditing ? AppTheme.accentRed : AppTheme.accentBlue,
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
+            foregroundColor: AppTheme.brandWhite,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12)),
           ),
@@ -287,13 +276,13 @@ class _ProfileDetails extends StatelessWidget {
         icon: Icons.phone_rounded,
         label: AppStrings.phone,
         value: _na(user.phone),
-        color: AppTheme.accentGreen,
+        color: AppTheme.accentBlue,
       ),
       _InfoTile(
         icon: Icons.manage_accounts_rounded,
         label: AppStrings.role,
         value: _na(user.role),
-        color: AppTheme.accentPurple,
+        color: AppTheme.accentBlue,
       ),
       if (user.createdAt != null)
         _InfoTile(
@@ -379,9 +368,9 @@ class _InfoTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: const Color(0xFFF4F8FE),
+        color: AppTheme.bgCard,
         borderRadius: BorderRadius.circular(14),
       ),
       child: Row(
@@ -423,12 +412,11 @@ class _LogoutCard extends StatelessWidget {
   const _LogoutCard({required this.onTap});
 
   @override
-  @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFF5F6),
+        color: AppTheme.brandRedLight,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: AppTheme.accentRed.withValues(alpha: 0.25)),
       ),
@@ -462,7 +450,7 @@ class _LogoutCard extends StatelessWidget {
           label: const Text(AppStrings.logout),
           style: OutlinedButton.styleFrom(
             foregroundColor: AppTheme.accentRed,
-            backgroundColor: Colors.white,
+            backgroundColor: AppTheme.brandWhite,
             side: const BorderSide(color: AppTheme.accentRed),
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
             shape: RoundedRectangleBorder(
@@ -602,13 +590,50 @@ class _RegisterNewAccountState extends State<_RegisterNewAccount> {
   Widget build(BuildContext context) {
     final ac = Get.find<AccountController>();
 
-    return GlassCard(
-      glowColor: AppTheme.accentBlue,
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: _whiteCard(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(AppStrings.registerNewAccount, style: AppTheme.heading2),
-          const SizedBox(height: 24),
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: AppTheme.accentBlue.withValues(alpha: 0.12),
+                ),
+                child: const Icon(Icons.person_add_alt_1_rounded, size: 18, color: AppTheme.accentBlue),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(AppStrings.registerNewAccount, style: AppTheme.heading3.copyWith(fontSize: 16)),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Add a phone number and role to create an account.',
+                      style: AppTheme.caption,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          Theme(
+            data: Theme.of(context).copyWith(
+              hoverColor: Colors.transparent,
+              focusColor: Colors.transparent,
+              splashColor: Colors.transparent,
+              highlightColor: Colors.transparent,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
           TextField(
             controller: _phoneController,
             keyboardType: TextInputType.phone,
@@ -616,12 +641,15 @@ class _RegisterNewAccountState extends State<_RegisterNewAccount> {
               FilteringTextInputFormatter.digitsOnly,
               LengthLimitingTextInputFormatter(10),
             ],
-            style: const TextStyle(color: AppTheme.textPrimary),
+            style: const TextStyle(color: AppTheme.textPrimary, fontFamily: 'Montserrat'),
             decoration: const InputDecoration(
               labelText: AppStrings.phoneNumber,
+              prefixIcon: Icon(Icons.phone_outlined, size: 18),
               prefixText: AppStrings.phonePrefix,
               filled: true,
-              fillColor: Colors.white,
+              fillColor: AppTheme.bgCard,
+              hoverColor: Colors.transparent,
+              focusColor: Colors.transparent,
             ),
             onChanged: (_) {
               if (_phoneError != null) setState(() => _phoneError = null);
@@ -657,7 +685,9 @@ class _RegisterNewAccountState extends State<_RegisterNewAccount> {
                           .inputDecorationTheme
                           .copyWith(
                             filled: true,
-                            fillColor: Colors.white,
+                            fillColor: AppTheme.bgCard,
+                            hoverColor: Colors.transparent,
+                            focusColor: Colors.transparent,
                             suffixIconColor: AppTheme.textSecondary,
                           ),
                       menuStyle: const MenuStyle(
@@ -708,6 +738,9 @@ class _RegisterNewAccountState extends State<_RegisterNewAccount> {
               ],
             );
           }),
+              ],
+            ),
+          ),
           if (_roleError != null)
             Padding(
               padding: const EdgeInsets.only(top: 8, left: 12),
@@ -768,7 +801,7 @@ class _RegisterNewAccountState extends State<_RegisterNewAccount> {
                         width: 20,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: Colors.white,
+                          color: AppTheme.brandWhite,
                         ),
                       )
                     : const Text(AppStrings.register),

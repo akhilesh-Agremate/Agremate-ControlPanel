@@ -4,6 +4,9 @@ class DashboardOverviewModel {
   final int tenantCount;
   final int activeSupportCount;
   final int contactOwnerCount;
+  final int contactUnlocksRedeemed;
+  final int contactUnlocksUnredeemed;
+  final int contactUnlocksUsers;
   final int rentalAgreementCount;
 
   DashboardOverviewModel({
@@ -12,6 +15,9 @@ class DashboardOverviewModel {
     required this.tenantCount,
     required this.activeSupportCount,
     required this.contactOwnerCount,
+    required this.contactUnlocksRedeemed,
+    required this.contactUnlocksUnredeemed,
+    required this.contactUnlocksUsers,
     required this.rentalAgreementCount,
   });
 
@@ -25,6 +31,7 @@ class DashboardOverviewModel {
     final users = json['registeredUsers'];
     final tickets = json['supportTickets'];
     final agreements = json['rentalAgreements'];
+    final unlocks = json['contactUnlocks'];
 
     return DashboardOverviewModel(
       registeredUsersCount: asInt(
@@ -39,7 +46,18 @@ class DashboardOverviewModel {
       activeSupportCount: asInt(
         tickets is Map ? tickets['activeSupportTicketsCount'] : null,
       ),
-      contactOwnerCount: asInt(json['totalContactOwnersCount']),
+      contactOwnerCount: asInt(
+        unlocks is Map ? unlocks['totalContactUnlocksCount'] : null,
+      ),
+      contactUnlocksRedeemed: asInt(
+        unlocks is Map ? unlocks['redeemedCount'] : null,
+      ),
+      contactUnlocksUnredeemed: asInt(
+        unlocks is Map ? unlocks['unredeemedCount'] : null,
+      ),
+      contactUnlocksUsers: asInt(
+        unlocks is Map ? unlocks['distinctUsersCount'] : null,
+      ),
       rentalAgreementCount: asInt(
         agreements is Map ? agreements['totalRentalAgreementsCount'] : null,
       ),

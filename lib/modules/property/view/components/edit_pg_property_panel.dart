@@ -303,7 +303,7 @@ class _EditPgPropertyPanelState extends State<EditPgPropertyPanel> {
       if (res.isEmpty) return;
       final already = _newPhotos.length + _existingImageUrls.length;
       if (PropertyUpload.maxPhotos - already <= 0) {
-        AppToast.error('You can add up to 15 photos.');
+        AppToast.error('You can add up to 20 photos.');
         return;
       }
       if (!mounted) return;

@@ -5,6 +5,7 @@ class AccountModel {
   final String phone;
   final String role;
   final DateTime? createdAt;
+  final String? profilePictureUrl;
   const AccountModel({
     required this.id,
     required this.name,
@@ -12,6 +13,7 @@ class AccountModel {
     required this.phone,
     required this.role,
     this.createdAt,
+    this.profilePictureUrl,
   });
 
   factory AccountModel.fromJson(Map<String, dynamic> json) {
@@ -23,6 +25,15 @@ class AccountModel {
       return '';
     }
 
+    String? picture() {
+      final raw = json['profilePictureUrl'] ??
+          json['profileImageUrl'] ??
+          json['profilePhotoUrl'];
+      final value = (raw ?? '').toString().trim();
+      if (value.isEmpty || value.toLowerCase() == 'null') return null;
+      return value;
+    }
+
     final created = pick(['createdAt', 'createdDate', 'joinedAt']);
     return AccountModel(
       id: pick(['id', 'userId']),
@@ -31,6 +42,7 @@ class AccountModel {
       phone: pick(['phone', 'phoneNumber']),
       role: pick(['role']),
       createdAt: created.isEmpty ? null : DateTime.tryParse(created),
+      profilePictureUrl: picture(),
     );
   }
 
@@ -50,6 +62,7 @@ class AccountModel {
     String? phone,
     String? role,
     DateTime? createdAt,
+    String? profilePictureUrl,
   }) {
     return AccountModel(
       id: id ?? this.id,
@@ -58,6 +71,7 @@ class AccountModel {
       phone: phone ?? this.phone,
       role: role ?? this.role,
       createdAt: createdAt ?? this.createdAt,
+      profilePictureUrl: profilePictureUrl ?? this.profilePictureUrl,
     );
   }
 }

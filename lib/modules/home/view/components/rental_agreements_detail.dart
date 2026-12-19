@@ -49,17 +49,17 @@ class RentalAgreementsDetailView extends StatelessWidget {
             : all.where((a) => a.status == filter).toList();
         final statuses = ['All', ...{...all.map((a) => a.status).where((s) => s.isNotEmpty)}];
 
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _header(c, all.length),
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final w = constraints.maxWidth;
-                  return SingleChildScrollView(
-                    padding: EdgeInsets.fromLTRB(
-                        w < 600 ? 14 : 28, 0, w < 600 ? 14 : 28, 28),
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final w = constraints.maxWidth;
+            final pad = w < 600 ? 14.0 : 28.0;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _header(c, all.length, pad),
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(pad, 0, pad, 28),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -68,13 +68,13 @@ class RentalAgreementsDetailView extends StatelessWidget {
                           runSpacing: 8,
                           children: [
                             for (final s in statuses)
-                              ChoiceChip(
-                                label: Text(
-                                  '$s ${s == 'All' ? all.length : all.where((a) => a.status == s).length}',
-                                ),
-                                selected: filter == s,
-                                onSelected: (_) =>
-                                    c.rentalAgreementFilter.value = s,
+                              _filterChip(
+                                s,
+                                s == 'All'
+                                    ? all.length
+                                    : all.where((a) => a.status == s).length,
+                                filter == s,
+                                () => c.rentalAgreementFilter.value = s,
                               ),
                           ],
                         ),
@@ -91,19 +91,19 @@ class RentalAgreementsDetailView extends StatelessWidget {
                           _grid(shown.map(_card).toList(), w),
                       ],
                     ),
-                  );
-                },
-              ),
-            ),
-          ],
+                  ),
+                ),
+              ],
+            );
+          },
         );
       }),
     );
   }
 
-  Widget _header(HomeController c, int total) {
+  Widget _header(HomeController c, int total, double pad) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      padding: EdgeInsets.fromLTRB(pad - 8, 12, pad, 16),
       child: Row(
         children: [
           IconButton(
@@ -128,26 +128,49 @@ class RentalAgreementsDetailView extends StatelessWidget {
   }
 
   Widget _grid(List<Widget> cards, double width) {
-    Widget col(List<Widget> items) => Column(children: [
-      for (var i = 0; i < items.length; i++) ...[
-        if (i > 0) const SizedBox(height: 12),
-        items[i],
-      ],
-    ]);
-
-    if (width < 800) return col(cards);
-
-    final left = <Widget>[], right = <Widget>[];
-    for (var i = 0; i < cards.length; i++) {
-      (i.isEven ? left : right).add(cards[i]);
+    final columns = width < 720 ? 1 : width < 1100 ? 2 : 3;
+    final rows = <Widget>[];
+    for (var i = 0; i < cards.length; i += columns) {
+      final end = i + columns > cards.length ? cards.length : i + columns;
+      final slice = cards.sublist(i, end);
+      rows.add(
+        Padding(
+          padding: EdgeInsets.only(top: rows.isEmpty ? 0 : 10),
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var j = 0; j < columns; j++) ...[
+                  if (j > 0) const SizedBox(width: 10),
+                  Expanded(child: j < slice.length ? slice[j] : const SizedBox()),
+                ],
+              ],
+            ),
+          ),
+        ),
+      );
     }
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(child: col(left)),
-        const SizedBox(width: 12),
-        Expanded(child: col(right)),
-      ],
+    return Column(children: rows);
+  }
+
+  Widget _filterChip(String status, int count, bool selected, VoidCallback onTap) {
+    return ChoiceChip(
+      showCheckmark: false,
+      label: Text('${_label(status)}  $count'),
+      selected: selected,
+      selectedColor: AppTheme.brandSteelBlue,
+      backgroundColor: AppTheme.brandWhite,
+      labelStyle: TextStyle(
+        fontFamily: 'Montserrat',
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        color: selected ? AppTheme.brandWhite : AppTheme.textSecondary,
+      ),
+      side: BorderSide(
+        color: selected ? AppTheme.brandSteelBlue : AppTheme.border,
+      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      onSelected: (_) => onTap(),
     );
   }
 
@@ -160,87 +183,107 @@ class RentalAgreementsDetailView extends StatelessWidget {
     final creator = [a.creatorName, a.creatorRole]
         .where((v) => v.isNotEmpty && v != 'Unknown')
         .join(' · ');
-
     return GlassCard(
       onTap: () => _openProperty(a),
       color: AppTheme.brandWhite,
       borderColor: AppTheme.border,
-      padding: const EdgeInsets.all(16),
+      borderRadius: 12,
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const CircleAvatar(
-                backgroundColor: AppTheme.brandPaleSky,
-                child: Icon(Icons.description_outlined,
-                    color: AppTheme.brandSteelBlue, size: 20),
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: AppTheme.brandPaleSky,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(Icons.description_outlined,
+                    color: AppTheme.brandSteelBlue, size: 16),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 8),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(_dash(a.propertyName), style: AppTheme.heading3),
-                    Text(
-                      a.agreementType.isEmpty
-                          ? '-'
-                          : '${a.agreementType} agreement',
-                      style: AppTheme.caption,
-                    ),
-                  ],
+                child: Text(
+                  _dash(a.propertyName),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTheme.heading3.copyWith(fontSize: 14),
                 ),
               ),
+              const SizedBox(width: 8),
               _statusChip(a.status),
             ],
           ),
+          const SizedBox(height: 2),
+          Text(
+            a.agreementType.isEmpty ? '-' : '${_label(a.agreementType)} agreement',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTheme.caption,
+          ),
           if (a.propertyAddress.isNotEmpty) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: 6),
             _row(Icons.location_on_outlined, a.propertyAddress),
           ],
           const SizedBox(height: 8),
-
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: _row(Icons.real_estate_agent_outlined,
-                    'Landlord: ${_dash(a.landlordName)}'),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _row(Icons.person_outline,
-                    'Tenant: ${_dash(a.tenantName)}'),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 10),
-          const Divider(height: 1, color: AppTheme.border),
-          const SizedBox(height: 10),
-
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: _row(
-                  Icons.currency_rupee,
-                  'Rent: ${rent.isEmpty ? '-' : rent}',
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            decoration: BoxDecoration(
+              color: AppTheme.bgCard,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: _cell(Icons.real_estate_agent_outlined, 'Landlord',
+                          _dash(a.landlordName)),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _cell(
+                          Icons.person_outline, 'Tenant', _dash(a.tenantName)),
+                    ),
+                  ],
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _row(
-                  Icons.calendar_today_outlined,
-                  'Start: ${a.startDate == null ? '-' : df.format(a.startDate!.toLocal())}',
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 6),
+                  child: Divider(height: 1, color: AppTheme.border),
                 ),
-              ),
-            ],
+                Row(
+                  children: [
+                    Expanded(
+                      child: _cell(Icons.currency_rupee, 'Rent',
+                          rent.isEmpty ? '-' : rent),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _cell(
+                        Icons.calendar_today_outlined,
+                        'Start',
+                        a.startDate == null
+                            ? '-'
+                            : df.format(a.startDate!.toLocal()),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
-
           if (creator.isNotEmpty) ...[
             const SizedBox(height: 8),
-            _row(Icons.edit_note_rounded, 'Created by $creator'),
+            Text(
+              'Created by $creator',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTheme.caption,
+            ),
           ],
         ],
       ),
@@ -283,12 +326,28 @@ class RentalAgreementsDetailView extends StatelessWidget {
 
   String _dash(String value) => value.isEmpty ? '-' : value;
 
+  String _label(String value) {
+    if (value.isEmpty) return 'Unknown';
+    final spaced = value.replaceAllMapped(
+      RegExp(r'([a-z])([A-Z])'),
+      (m) => '${m[1]} ${m[2]}',
+    );
+    return spaced[0].toUpperCase() + spaced.substring(1);
+  }
+
   Widget _row(IconData icon, String text) => Row(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Icon(icon, size: 15, color: AppTheme.textSecondary),
-      const SizedBox(width: 6),
-      Expanded(child: Text(text, style: AppTheme.bodyText)),
+      Icon(icon, size: 13, color: AppTheme.textSecondary),
+      const SizedBox(width: 4),
+      Expanded(
+        child: Text(
+          text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppTheme.caption.copyWith(color: AppTheme.textSecondary),
+        ),
+      ),
     ],
   );
 
@@ -297,37 +356,56 @@ class RentalAgreementsDetailView extends StatelessWidget {
     children: [
       Row(
         children: [
-          Icon(icon, size: 14, color: AppTheme.textSecondary),
+          Icon(icon, size: 12, color: AppTheme.textMuted),
           const SizedBox(width: 4),
           Text(label, style: AppTheme.caption),
         ],
       ),
       const SizedBox(height: 2),
-      Text(value, style: AppTheme.bodyText),
+      Text(
+        value,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: AppTheme.caption.copyWith(
+          color: AppTheme.textPrimary,
+          fontWeight: FontWeight.w600,
+          fontSize: 13,
+        ),
+      ),
     ],
   );
 
   Widget _statusChip(String status) {
     final s = status.toLowerCase();
-    final good = s == 'active' || s == 'approved';
+    final filled = s == 'active';
     final bad = s == 'inactive';
-    final bg = good
-        ? AppTheme.statusActiveBg
+    final draft = s == 'draft';
+    final bg = filled
+        ? AppTheme.brandSteelBlue
         : bad
-        ? AppTheme.brandRedLight
-        : AppTheme.brandPaleSky;
-    final fg = good
-        ? AppTheme.statusActiveText
+            ? AppTheme.brandRedLight
+            : draft
+                ? AppTheme.borderLight
+                : AppTheme.brandPaleSky;
+    final fg = filled
+        ? AppTheme.brandWhite
         : bad
-        ? AppTheme.brandRed
-        : AppTheme.brandSteelBlue;
+            ? AppTheme.brandRed
+            : draft
+                ? AppTheme.textMuted
+                : s == 'approved'
+                    ? AppTheme.brandSteelBlue
+                    : AppTheme.landlordText;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration:
-      BoxDecoration(color: bg, borderRadius: BorderRadius.circular(20)),
-      child: Text(status.isEmpty ? 'Unknown' : status,
-          style: AppTheme.caption
-              .copyWith(color: fg, fontWeight: FontWeight.w600)),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        _label(status),
+        style: AppTheme.caption.copyWith(color: fg, fontWeight: FontWeight.w600),
+      ),
     );
   }
 }

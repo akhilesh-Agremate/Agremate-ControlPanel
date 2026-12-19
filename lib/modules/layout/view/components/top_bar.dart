@@ -9,6 +9,7 @@ import '../../../auth/controller/auth_controller.dart';
 import '../../../documents/view/documents_view.dart';
 import '../../../documents/controller/document_controller.dart';
 import '../../../property/model/property_model.dart';
+import 'package:agremate_admin/core/utils/identity_ids.dart';
 
 class TopBar extends StatefulWidget {
   const TopBar({super.key});
@@ -205,15 +206,14 @@ class _TopBarState extends State<TopBar> {
       property = result.originalData as PropertyModel;
     } else if (result.type == SearchResultType.landlord) {
       for (final p in pc.properties) {
-        if (p.landlordName.toLowerCase() == result.title.toLowerCase()) {
+        if (IdentityIds.anyMatch([result.id], p.landlordIdentityIds)) {
           property = p;
           break;
         }
       }
     } else if (result.type == SearchResultType.tenant) {
       for (final p in pc.properties) {
-        if ((p.primaryTenantName ?? '').toLowerCase() ==
-            result.title.toLowerCase()) {
+        if (IdentityIds.anyMatch([result.id], p.tenantIds)) {
           property = p;
           break;
         }

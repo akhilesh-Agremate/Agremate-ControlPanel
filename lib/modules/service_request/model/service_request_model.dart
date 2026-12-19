@@ -58,6 +58,8 @@ class ServiceRequestModel {
   final String propertyAddress;
   final String tenantName;
   final String tenantId;
+  final String tenantUserId;
+  final String landlordId;
   final String serviceType;
   final String description;
   final String status;
@@ -78,6 +80,8 @@ class ServiceRequestModel {
     this.propertyAddress = '',
     required this.tenantName,
     this.tenantId = '',
+    this.tenantUserId = '',
+    this.landlordId = '',
     required this.serviceType,
     required this.description,
     this.status = 'pending',
@@ -116,6 +120,16 @@ class ServiceRequestModel {
         json['tenantName']?.toString() ?? tenantObj?['name']?.toString() ?? '';
     final tenantId =
         json['tenantId']?.toString() ?? tenantObj?['id']?.toString() ?? '';
+    final tenantUserId = tenantObj?['userId']?.toString() ??
+        json['tenantUserId']?.toString() ??
+        '';
+    final landlordObj = json['landlord'] is Map
+        ? Map<String, dynamic>.from(json['landlord'] as Map)
+        : <String, dynamic>{};
+    final landlordId = json['landlordId']?.toString() ??
+        landlordObj['landlordId']?.toString() ??
+        landlordObj['id']?.toString() ??
+        '';
     final landlordName =
         json['landlordName']?.toString().isNotEmpty == true
             ? json['landlordName'].toString()
@@ -230,6 +244,8 @@ class ServiceRequestModel {
       propertyAddress: propertyAddress,
       tenantName: tenantName,
       tenantId: tenantId,
+      tenantUserId: tenantUserId,
+      landlordId: landlordId,
       serviceType: normalizeCategory(json['category']?.toString()),
       description:
           json['description']?.toString() ??

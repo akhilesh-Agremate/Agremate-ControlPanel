@@ -29,6 +29,87 @@ class AdminControlController extends GetxController {
   int _broadcastRequest = 0;
   bool _loadingArticleAccess = false;
   bool _articleAccessLoaded = false;
+  final rolePermissionRoles = <Map<String, dynamic>>[].obs;
+  final selectedRoleName = ''.obs;
+  final isRolePermissionsLoading = false.obs;
+  final updatingPermissionKey = ''.obs;
+  bool _loadingRolePermissions = false;
+
+  Future<void> loadRolePermissions({bool force = false}) async {
+    if (_loadingRolePermissions) return;
+    if (rolePermissionRoles.isNotEmpty && !force) return;
+    _loadingRolePermissions = true;
+    try {
+      isRolePermissionsLoading.value = true;
+      final roles = await _repository.getRolePermissions();
+      rolePermissionRoles.assignAll(roles);
+      if (selectedRoleName.value.isEmpty && roles.isNotEmpty) {
+        Map<String, dynamic> first = roles.first;
+        for (final role in roles) {
+          if (role['isRoot'] != true) {
+            first = role;
+            break;
+          }
+        }
+        selectedRoleName.value = (first['roleName'] ?? '').toString();
+      }
+    } catch (e) {
+      final err = e.toString().replaceFirst('Exception: ', '');
+      AppToast.error(err.isNotEmpty ? err : 'Failed to load role permissions');
+    } finally {
+      _loadingRolePermissions = false;
+      isRolePermissionsLoading.value = false;
+    }
+  }
+
+  Future<void> setRolePermission({
+    required String roleName,
+    required String permissionKey,
+    required bool isAllowed,
+  }) async {
+    if (updatingPermissionKey.value.isNotEmpty) return;
+    Map<String, dynamic>? targetPerm;
+    for (final role in rolePermissionRoles) {
+      if (role['roleName'] != roleName) continue;
+      if (role['isRoot'] == true) return;
+      final perms = role['permissions'];
+      if (perms is! List) continue;
+      for (final item in perms) {
+        if (item is Map && item['permissionKey'] == permissionKey) {
+          targetPerm = Map<String, dynamic>.from(item);
+          item['isAllowed'] = isAllowed;
+          break;
+        }
+      }
+    }
+    rolePermissionRoles.refresh();
+    updatingPermissionKey.value = permissionKey;
+    try {
+      await _repository.updateRolePermissions(
+        roleName: roleName,
+        permissionKey: permissionKey,
+        isAllowed: isAllowed,
+      );
+    } catch (e) {
+      if (targetPerm != null) {
+        for (final role in rolePermissionRoles) {
+          if (role['roleName'] != roleName) continue;
+          final perms = role['permissions'];
+          if (perms is! List) continue;
+          for (final item in perms) {
+            if (item is Map && item['permissionKey'] == permissionKey) {
+              item['isAllowed'] = targetPerm['isAllowed'];
+            }
+          }
+        }
+        rolePermissionRoles.refresh();
+      }
+      final err = e.toString().replaceFirst('Exception: ', '');
+      AppToast.error(err.isNotEmpty ? err : 'Failed to update permission');
+    } finally {
+      updatingPermissionKey.value = '';
+    }
+  }
 
   Future<void> loadLandlordContactAccess() async {
     if (_loadingContact || isUpdating.value) return;

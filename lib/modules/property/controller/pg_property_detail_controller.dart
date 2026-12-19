@@ -32,14 +32,14 @@ class PgPropertyDetailController extends GetxController {
     if (_listDeleted) return false;
     if (!Get.isRegistered<AuthController>()) return true;
     final auth = Get.find<AuthController>();
-    return auth.isSuperAdmin || auth.isLandlord;
+    return auth.canEditProperties;
   }
 
   bool get canDelete {
     if (_listDeleted) return false;
     if (!Get.isRegistered<AuthController>()) return true;
     final auth = Get.find<AuthController>();
-    return !auth.isTenant;
+    return auth.canDeleteProperties;
   }
 
   void init(PropertyModel model) {
